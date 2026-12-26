@@ -172,8 +172,19 @@ include(px4_add_module)
 set(config_module_list)
 set(config_kernel_list)
 
-# Find Python
-find_package(PythonInterp 3)
+# [Chainwing Xin2] 改动目的｜按 CMake 版本查找 Python 3，保留旧构建脚本及手动指定的解释器路径。
+# Keep the v1.16 PYTHON_EXECUTABLE contract, including explicit overrides.
+# FindPythonInterp was retired by CMake 3.27 (CMP0148).
+if(CMAKE_VERSION VERSION_LESS 3.12)
+	find_package(PythonInterp 3)
+else()
+	if(PYTHON_EXECUTABLE AND NOT Python3_EXECUTABLE)
+		set(Python3_EXECUTABLE "${PYTHON_EXECUTABLE}")
+	endif()
+	find_package(Python3 COMPONENTS Interpreter)
+	set(PYTHONINTERP_FOUND "${Python3_Interpreter_FOUND}")
+	set(PYTHON_EXECUTABLE "${Python3_EXECUTABLE}")
+endif()
 # We have a custom error message to tell users how to install python3.
 if(NOT PYTHONINTERP_FOUND)
 	message(FATAL_ERROR "Python 3 not found. Please install Python 3:\n"
