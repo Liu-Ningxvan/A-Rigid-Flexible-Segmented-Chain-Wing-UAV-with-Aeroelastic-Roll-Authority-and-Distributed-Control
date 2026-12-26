@@ -1,0 +1,28 @@
+# [Chainwing Xin2] 执行器接口｜在未启用标准分配器时为 PX4 提供电机与舵机输出元数据。
+module_name: RSLS Dual-rate Controller
+mixer:
+    actuator_types:
+        motor:
+            functions: Motor
+            actuator_testing_values: {min: 0, max: 1, default_is_nan: true}
+        servo:
+            functions: Servo
+            actuator_testing_values: {min: -1, max: 1, default: 0}
+        DEFAULT:
+            actuator_testing_values: {min: -1, max: 1, default: -1}
+    config:
+        param: RSLS_BOARD_ID
+        types:
+            0:
+                title: C0
+                actuators:
+                  - {actuator_type: motor, count: 2}
+                  - {actuator_type: servo, count: 2}
+            1: &wing
+                title: F1
+                actuators:
+                  - {actuator_type: motor, count: 1}
+                  - {actuator_type: servo, count: 2}
+            2: {<<: *wing, title: F2}
+            3: {<<: *wing, title: R1}
+            4: {<<: *wing, title: R2}

@@ -1,0 +1,4 @@
+# [Chainwing Xin2] 构建接口｜向 PX4 板级配置提供双速率控制器开关，由目标板显式选择。
+menuconfig MODULES_RSLS_DUALRATE_CTRL
+	bool "RSLS dual-rate fixed-wing controller"
+	default n
