@@ -9,14 +9,15 @@ bool saturated
 bool armed
 float32 outer_fade_alpha
 float32 s_aero
-float32 s_thr
+float32 s_thr # [Chainwing Xin2] 兼容常数 1，非实测补偿系数
 float32[4] u_fast
 float32[4] u_rsls
 float32[3] eta # C0 augmented integral state in normalized seconds, third entry reserved
-float32[2] integral_innovation # C0 pre-quantization augmented residual in normalized seconds
+float32[2] integral_innovation # [Chainwing Xin2] 预留，当前未写入
 uint8 integral_hold_mask # C0 bit 0 roll, bit 1 pitch
 float32 yaw_ekf_rad
 float32 yaw_common_rad
+# [Chainwing Xin2] 预留计数，当前无写入，零不代表未裁剪。实测限幅见 saturated 与 sat_mask。
 uint8 can_innovation_clip_count
 float32 differential_scale
 float32 velocity_yaw_offset_rad
