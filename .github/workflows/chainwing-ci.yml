@@ -1,0 +1,48 @@
+name: Chainwing CI
+
+"on":
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chainwing-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      CMAKE_GENERATOR: Ninja
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Check runner and install MAVLink
+        run: |
+          for tool in cmake ninja g++ shellcheck python3; do command -v "$tool"; done
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: --target "$RUNNER_TEMP/bench-deps" pymavlink==2.4.49
+      - name: Verify 30 source trees and pinned patch
+        run: |
+          python3 Tools/simulation/chainwing/bench/ci_checks.py --source-view "$RUNNER_TEMP/px4-locked"
+          cd "$RUNNER_TEMP/px4-locked"
+          python3 Tools/simulation/chainwing/tools/verify_px4_sources.py
+      - name: Check 7-Nano PWM
+        run: python3 Tools/simulation/chainwing/tools/test_chainwing_pwm.py
+      - name: Host CTest and MATLAB reference parity
+        run: bash Tools/simulation/chainwing/tests/xin2_m2/check.sh
+      - name: Five-board offline and MAVLink loopback tests
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/bench-deps"
+          python3 -m unittest discover -s Tools/simulation/chainwing/bench -p 'test_*.py' -v
+      - name: ShellCheck, py_compile and Markdown links
+        run: |
+          (cd Tools/simulation/chainwing && find . -type f -name '*.sh' -print0 | xargs -0 -r shellcheck -x)
+          python3 Tools/simulation/chainwing/bench/ci_checks.py
