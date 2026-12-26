@@ -16,8 +16,11 @@ param set-default IMU_GYRO_RATEMAX 333
 # Full left rudder at zero throttle is a ground steering command.
 # Arming is available through Commander and the configured arm switch.
 param set-default MAN_ARM_GESTURE 0
-# Zero-collective steering authority measured on the 2 kg configuration.
-param set-default RSLS_GND_MAX 0.32
+# [Chainwing Xin2] 机型参考坡度低于故障阈值，已有存值仍须经过运行时收紧。
+param set-default RSLS_BANK_MAX 40
+param set-default FD_FAIL_R 60
+param set-default RSLS_GND_MAX 0.24
+param set-default RSLS_GND_RATE 18
 
 # A wing accepts C0's arm request through Commander. Local safety and
 # termination checks remain active. Position and pilot input are local to C0.
