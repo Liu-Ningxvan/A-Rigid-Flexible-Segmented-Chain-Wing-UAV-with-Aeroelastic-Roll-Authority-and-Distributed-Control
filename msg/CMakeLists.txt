@@ -40,6 +40,12 @@ set(msg_files
 	AckermannVelocitySetpoint.msg
 	ActionRequest.msg
 	ActuatorArmed.msg
+	# [Chainwing Xin2] 改动目的｜登记五类 RSLS 消息，为控制器、记录器和诊断工具生成共同的 uORB 接口。
+	RslsCtrlStatus.msg
+	RslsIntegralGateStatus.msg
+	RslsXin1Status.msg
+	RslsZeroCalStatus.msg
+	RslsCanStatus.msg
 	ActuatorControlsStatus.msg
 	ActuatorOutputs.msg
 	ActuatorServosTrim.msg
