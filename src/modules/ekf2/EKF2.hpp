@@ -487,6 +487,9 @@ private:
 		(ParamExtInt<px4::params::EKF2_PREDICT_US>) _param_ekf2_predict_us,
 		(ParamExtFloat<px4::params::EKF2_DELAY_MAX>) _param_ekf2_delay_max,
 		(ParamExtInt<px4::params::EKF2_IMU_CTRL>) _param_ekf2_imu_ctrl,
+		// [Chainwing Xin2] 改动目的｜声明锁定位和旧高度隔离参数，使两种配置均可传入 EKF。
+		(ParamExtInt<px4::params::EKF2_ATT_LOCK>) _param_ekf2_att_lock,
+		(ParamExtInt<px4::params::EKF2_HGT_ATT_BLK>) _param_ekf2_hgt_att_blk,
 		(ParamExtFloat<px4::params::EKF2_VEL_LIM>) _param_ekf2_vel_lim,
 
 #if defined(CONFIG_EKF2_AUXVEL)
@@ -690,6 +693,8 @@ private:
 #endif // CONFIG_EKF2_DRAG_FUSION
 
 #if defined(CONFIG_EKF2_GRAVITY_FUSION)
+		// [Chainwing Xin2] 改动目的｜按重力融合编译选项声明地面开关，避免无关目标引入依赖。
+		(ParamExtInt<px4::params::EKF2_GRAV_GND>) _param_ekf2_grav_gnd,
 		(ParamExtFloat<px4::params::EKF2_GRAV_NOISE>) _param_ekf2_grav_noise,
 #endif // CONFIG_EKF2_GRAVITY_FUSION
 

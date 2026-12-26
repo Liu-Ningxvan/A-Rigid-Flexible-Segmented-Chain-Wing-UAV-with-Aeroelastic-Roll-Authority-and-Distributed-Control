@@ -141,6 +141,13 @@ enum class ImuCtrl : uint8_t {
 	GravityVector = (1 << 2),
 };
 
+// [Chainwing Xin2] 改动目的｜用独立位表示重力、静止和高度限制，便于按板选择融合策略。
+enum class AttitudeLock : uint8_t {
+	GroundGravity = (1 << 0),
+	ArmedStationaryUpdates = (1 << 1),
+	HeightAttitude = (1 << 2),
+};
+
 enum class GnssCtrl : uint8_t {
 	HPOS  = (1 << 0),
 	VPOS  = (1 << 1),
@@ -267,6 +274,9 @@ struct systemFlagUpdate {
 struct parameters {
 
 	int32_t filter_update_interval_us{10000}; ///< filter update interval in microseconds
+	// [Chainwing Xin2] 改动目的｜同时保存位掩码与原外翼开关，兼容已有参数集。
+	int32_t attitude_lock{0};
+	int32_t wing_att_iso{0}; ///< limit airborne height and fake position fusion to position and velocity
 
 	int32_t imu_ctrl{static_cast<int32_t>(ImuCtrl::GyroBias) | static_cast<int32_t>(ImuCtrl::AccelBias)};
 
@@ -446,6 +456,8 @@ struct parameters {
 
 #if defined(CONFIG_EKF2_GRAVITY_FUSION)
 	// gravity fusion
+	// [Chainwing Xin2] 改动目的｜保留地面重力开关，供启用重力融合的目标读取。
+	int32_t gravity_ground_only{0};        ///< require a stationary and disarmed ground state
 	float gravity_noise{1.0f};              ///< accelerometer measurement gaussian noise (m/s**2)
 #endif // CONFIG_EKF2_GRAVITY_FUSION
 

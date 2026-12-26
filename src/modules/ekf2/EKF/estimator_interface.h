@@ -143,6 +143,19 @@ public:
 
 	void setSystemFlagData(const systemFlagUpdate &system_flags);
 
+	// [Chainwing Xin2] 改动目的｜单独传入当前解锁状态，让融合限制先于延迟标志生效。
+	// Commander arming state at the newest IMU sample, independent of delayed land flags.
+	void set_vehicle_armed(bool armed) { _vehicle_armed = armed; }
+
+	// [Chainwing Xin2] 改动目的｜用两个时间戳传递地面重力许可，使内核能独立判断是否过期。
+#if defined(CONFIG_EKF2_GRAVITY_FUSION)
+	void setGroundGravityWindow(uint64_t start, uint64_t end)
+	{
+		_ground_gravity_from_us = start;
+		_ground_gravity_until_us = end;
+	}
+#endif // CONFIG_EKF2_GRAVITY_FUSION
+
 	// return a address to the parameters struct
 	// in order to give access to the application
 	parameters *getParamHandle() { return &_params; }
@@ -421,6 +434,9 @@ protected:
 	bool _vertical_position_deadreckon_time_exceeded{true};
 	bool _vertical_velocity_deadreckon_time_exceeded{true};
 
+	// [Chainwing Xin2] 改动目的｜缓存最新解锁状态，供静止与高度更新共用。
+	bool _vehicle_armed{false};
+
 	uint64_t _time_last_on_ground_us{0};	///< last time we were on the ground (uSec)
 	uint64_t _time_last_in_air{0};		///< last time we were in air (uSec)
 
@@ -445,6 +461,12 @@ protected:
 	RingBuffer<auxVelSample> *_auxvel_buffer {nullptr};
 #endif // CONFIG_EKF2_AUXVEL
 	RingBuffer<systemFlagUpdate> *_system_flag_buffer {nullptr};
+
+	// [Chainwing Xin2] 改动目的｜保存地面许可的起止时刻，零值表示尚无有效窗口。
+#if defined(CONFIG_EKF2_GRAVITY_FUSION)
+	uint64_t _ground_gravity_from_us{0};
+	uint64_t _ground_gravity_until_us{0};
+#endif // CONFIG_EKF2_GRAVITY_FUSION
 
 #if defined(CONFIG_EKF2_BAROMETER)
 	RingBuffer<baroSample> *_baro_buffer {nullptr};

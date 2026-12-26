@@ -258,9 +258,13 @@ public:
 	}
 
 	// fuse single direct state measurement (eg NED velocity, NED position, mag earth field, etc)
-	void fuseDirectStateMeasurement(const float innov, const float innov_var, const float R, const int state_index);
+	// [Chainwing Xin2] 改动目的｜为直接观测标记水平伪位置，默认保留真实位置的更新方式。
+	void fuseDirectStateMeasurement(const float innov, const float innov_var, const float R, const int state_index,
+					bool fake_horizontal_position = false);
 
-	bool measurementUpdate(VectorState &K, const VectorState &H, const float R, const float innovation);
+	// [Chainwing Xin2] 改动目的｜为通用观测标记高度辅助，避免隔离无关传感器。
+	bool measurementUpdate(VectorState &K, const VectorState &H, const float R, const float innovation,
+			       bool height_aiding = false);
 
 	// gyro bias
 	const Vector3f &getGyroBias() const { return _state.gyro_bias; } // get the gyroscope bias in rad/s
@@ -805,7 +809,28 @@ private:
 	float getMagDeclination();
 #endif // CONFIG_EKF2_MAGNETOMETER
 
-	void clearInhibitedStateKalmanGains(VectorState &K) const;
+	// [Chainwing Xin2] 改动目的｜集中解析姿态锁定位，供各融合入口共用。
+	bool attitudeLockEnabled(AttitudeLock bit) const
+	{
+		return (_params.attitude_lock & static_cast<int32_t>(bit)) != 0;
+	}
+
+	// [Chainwing Xin2] 改动目的｜以最新解锁状态阻止静止更新，避免依赖延迟着陆标志。
+	bool stationaryUpdatesBlocked() const
+	{
+		return _vehicle_armed && attitudeLockEnabled(AttitudeLock::ArmedStationaryUpdates);
+	}
+
+	// [Chainwing Xin2] 改动目的｜旧开关只在空中生效，新锁定位还覆盖已解锁的地面阶段。
+	bool heightAttitudeIsolated() const
+	{
+		const bool in_air = _control_status.flags.in_air;
+		// Keep the legacy parameter's original in-air-only behavior.
+		return (_params.wing_att_iso == 1 && in_air)
+		       || (attitudeLockEnabled(AttitudeLock::HeightAttitude) && (_vehicle_armed || in_air));
+	}
+	// [Chainwing Xin2] 改动目的｜将隔离条件传给增益筛选，确保协方差与状态修正一致。
+	void clearInhibitedStateKalmanGains(VectorState &K, bool position_velocity_only) const;
 
 	// limit the diagonal of the covariance matrix
 	void constrainStateVariances();
@@ -815,7 +840,8 @@ private:
 
 	// generic function which will perform a fusion step given a kalman gain K
 	// and a scalar innovation value
-	void fuse(const VectorState &K, float innovation);
+	// [Chainwing Xin2] 改动目的｜显式传递仅修正位置和速度的标志，避免旁路写入姿态。
+	void fuse(const VectorState &K, float innovation, bool position_velocity_only);
 
 	// calculate the earth rotation vector from a given latitude
 	Vector3f calcEarthRateNED(float lat_rad) const;

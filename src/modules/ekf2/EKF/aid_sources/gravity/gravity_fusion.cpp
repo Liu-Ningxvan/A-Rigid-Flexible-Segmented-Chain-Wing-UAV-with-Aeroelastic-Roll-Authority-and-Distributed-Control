@@ -57,10 +57,22 @@ void Ekf::controlGravityFusion(const imuSample &imu)
 	const bool accel_lpf_norm_good = (_accel_magnitude_filt > lower_accel_limit)
 					 && (_accel_magnitude_filt < upper_accel_limit);
 
+	// [Chainwing Xin2] 改动目的｜同时检查解锁状态、静止标志和 IMU 时间窗，拒绝过期的地面许可。
+	const bool ground_gravity_allowed = !_vehicle_armed && _ground_gravity_from_us
+					    && _time_latest_us >= _ground_gravity_from_us
+					    && _time_latest_us <= _ground_gravity_until_us
+					    && _control_status.flags.vehicle_at_rest && !_control_status.flags.in_air;
+
+	// [Chainwing Xin2] 改动目的｜兼容旧开关与姿态锁定位掩码，两者都可要求仅在地面融合。
+	const bool ground_gravity_only = _params.gravity_ground_only != 0
+					 || attitudeLockEnabled(AttitudeLock::GroundGravity);
+
 	// fuse gravity observation if our overall acceleration isn't too big
+	// [Chainwing Xin2] 改动目的｜将地面许可叠加到原有重力门限，避免飞行加速度被当成重力。
 	_control_status.flags.gravity_vector = (_params.imu_ctrl & static_cast<int32_t>(ImuCtrl::GravityVector))
 					       && (accel_lpf_norm_good || _control_status.flags.vehicle_at_rest)
-					       && !isHorizontalAidingActive();
+					       && !isHorizontalAidingActive()
+					       && (!ground_gravity_only || ground_gravity_allowed);
 
 	// calculate kalman gains and innovation variances
 	Vector3f innovation = _state.quat_nominal.rotateVectorInverse(Vector3f(0.f, 0.f, -1.f)) - measurement;

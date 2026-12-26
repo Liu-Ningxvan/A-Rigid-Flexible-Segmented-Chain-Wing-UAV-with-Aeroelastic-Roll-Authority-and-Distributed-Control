@@ -58,7 +58,8 @@ bool Ekf::fuseHaglRng(estimator_aid_source1d_s &aid_src, bool update_height, boo
 		K(State::terrain.idx) = k_terrain;
 	}
 
-	measurementUpdate(K, H, aid_src.observation_variance, aid_src.innovation);
+	// [Chainwing Xin2] 改动目的｜传递是否修正高度的标志，区分机体高度更新和仅地形更新。
+	measurementUpdate(K, H, aid_src.observation_variance, aid_src.innovation, update_height);
 
 	// record last successful fusion event
 	_innov_check_fail_status.flags.reject_hagl = false;

@@ -733,14 +733,18 @@ uint16_t Ekf::get_ekf_soln_status() const
 	return soln_status.value;
 }
 
-void Ekf::fuse(const VectorState &K, float innovation)
+// [Chainwing Xin2] 改动目的｜将隔离标志传至状态修正端，限制观测可影响的状态。
+void Ekf::fuse(const VectorState &K, float innovation, bool position_velocity_only)
 {
-	// quat_nominal
-	Quatf delta_quat(matrix::AxisAnglef(K.slice<State::quat_nominal.dof, 1>(State::quat_nominal.idx,
-					    0) * (-1.f * innovation)));
-	_state.quat_nominal = delta_quat * _state.quat_nominal;
-	_state.quat_nominal.normalize();
-	_R_to_earth = Dcmf(_state.quat_nominal);
+	// [Chainwing Xin2] 改动目的｜隔离时跳过四元数及旋转矩阵更新，保持当前姿态。
+	if (!position_velocity_only) {
+		// quat_nominal
+		Quatf delta_quat(matrix::AxisAnglef(K.slice<State::quat_nominal.dof, 1>(State::quat_nominal.idx,
+						    0) * (-1.f * innovation)));
+		_state.quat_nominal = delta_quat * _state.quat_nominal;
+		_state.quat_nominal.normalize();
+		_R_to_earth = Dcmf(_state.quat_nominal);
+	}
 
 	// vel
 	_state.vel = matrix::constrain(_state.vel - K.slice<State::vel.dof, 1>(State::vel.idx, 0) * innovation, -1.e3f, 1.e3f);
@@ -753,6 +757,11 @@ void Ekf::fuse(const VectorState &K, float innovation)
 	_state.pos.zero();
 	// Also store altitude in the state vector as this is used for optical flow fusion
 	_state.pos(2) = -_gpos.altitude();
+
+	// [Chainwing Xin2] 改动目的｜位置和速度写回后结束隔离更新，防止改动偏置等其他状态。
+	if (position_velocity_only) {
+		return;
+	}
 
 	// gyro_bias
 	_state.gyro_bias = matrix::constrain(_state.gyro_bias - K.slice<State::gyro_bias.dof, 1>(State::gyro_bias.idx,
@@ -1026,8 +1035,13 @@ void Ekf::updateIMUBiasInhibit(const imuSample &imu_delayed)
 	}
 }
 
-void Ekf::fuseDirectStateMeasurement(const float innov, const float innov_var, const float R, const int state_index)
+// [Chainwing Xin2] 改动目的｜接收伪位置标志，区分伪观测和真实水平定位。
+void Ekf::fuseDirectStateMeasurement(const float innov, const float innov_var, const float R, const int state_index,
+				     bool fake_horizontal_position)
 {
+	// [Chainwing Xin2] 改动目的｜仅对高度或水平伪位置应用隔离，保留其余直接观测的增益。
+	const bool position_velocity_only = heightAttitudeIsolated()
+					    && (state_index == State::pos.idx + 2 || fake_horizontal_position);
 	VectorState K;  // Kalman gain vector for any single observation - sequential fusion is used.
 
 	// calculate kalman gain K = PHS, where S = 1/innovation variance
@@ -1035,7 +1049,8 @@ void Ekf::fuseDirectStateMeasurement(const float innov, const float innov_var, c
 		K(row) = P(row, state_index) / innov_var;
 	}
 
-	clearInhibitedStateKalmanGains(K);
+	// [Chainwing Xin2] 改动目的｜在协方差更新前筛选增益，使隔离状态不接收观测修正。
+	clearInhibitedStateKalmanGains(K, position_velocity_only);
 
 #if false
 	// Matrix implementation of the Joseph stabilized covariance update
@@ -1080,15 +1095,25 @@ void Ekf::fuseDirectStateMeasurement(const float innov, const float innov_var, c
 
 #endif
 
-	constrainStateVariances();
+	// [Chainwing Xin2] 改动目的｜隔离时跳过可能引入额外观测的方差限幅，预测阶段仍执行限幅。
+	// Prediction still applies the normal variance bounds. Keep synthetic corrective
+	// measurements used by the limiter outside this isolated observation.
+	if (!position_velocity_only) {
+		constrainStateVariances();
+	}
 
 	// apply the state corrections
-	fuse(K, innov);
+	// [Chainwing Xin2] 改动目的｜将同一隔离条件用于直接状态写回，避免重新修正姿态。
+	fuse(K, innov, position_velocity_only);
 }
 
-bool Ekf::measurementUpdate(VectorState &K, const VectorState &H, const float R, const float innovation)
+// [Chainwing Xin2] 改动目的｜接收高度辅助标志，使测距等通用观测可选择隔离。
+bool Ekf::measurementUpdate(VectorState &K, const VectorState &H, const float R, const float innovation,
+			    bool height_aiding)
 {
-	clearInhibitedStateKalmanGains(K);
+	// [Chainwing Xin2] 改动目的｜合并观测类别与飞行状态，在更新协方差前限制增益。
+	const bool position_velocity_only = height_aiding && heightAttitudeIsolated();
+	clearInhibitedStateKalmanGains(K, position_velocity_only);
 
 #if false
 	// Matrix implementation of the Joseph stabilized covariance update
@@ -1130,10 +1155,14 @@ bool Ekf::measurementUpdate(VectorState &K, const VectorState &H, const float R,
 
 #endif
 
-	constrainStateVariances();
+	// [Chainwing Xin2] 改动目的｜通用高度更新同样跳过隔离期间的额外方差修正。
+	if (!position_velocity_only) {
+		constrainStateVariances();
+	}
 
 	// apply the state corrections
-	fuse(K, innovation);
+	// [Chainwing Xin2] 改动目的｜让通用观测的状态写回与前面的增益限制一致。
+	fuse(K, innovation, position_velocity_only);
 	return true;
 }
 
@@ -1230,8 +1259,18 @@ void Ekf::updateAidSourceStatus(estimator_aid_source1d_s &status, const uint64_t
 	status.fused = false;
 }
 
-void Ekf::clearInhibitedStateKalmanGains(VectorState &K) const
+// [Chainwing Xin2] 改动目的｜统一处理隔离与常规偏置抑制，供两种观测更新路径调用。
+void Ekf::clearInhibitedStateKalmanGains(VectorState &K, bool position_velocity_only) const
 {
+	// [Chainwing Xin2] 改动目的｜在 Joseph 更新前将速度和位置以外的增益清零，保持协方差一致。
+	if (position_velocity_only) {
+		// Restrict gain before the Joseph update so P is consistent with the states corrected.
+		K.slice<State::vel.idx, 1>(0, 0) = 0.f;
+		constexpr unsigned non_navigation_start = State::pos.idx + State::pos.dof;
+		K.slice<State::size - non_navigation_start, 1>(non_navigation_start, 0) = 0.f;
+		return;
+	}
+
 	for (unsigned i = 0; i < State::gyro_bias.dof; i++) {
 		if (_gyro_bias_inhibit[i]) {
 			K(State::gyro_bias.idx + i) = 0.f;

@@ -2,6 +2,18 @@ module_name: ekf2
 parameters:
 - group: EKF2
   definitions:
+    # [Chainwing Xin2] 改动目的｜暴露地面重力融合开关，供只在静止且未解锁时使用重力的机型选择。
+    EKF2_GRAV_GND:
+      description:
+        short: Limit gravity vector fusion to stationary disarmed ground operation
+        long: |
+          0 preserves standard gravity vector fusion.
+          1 requires a recent disarmed state and a recent stationary landed state.
+          Initial tilt alignment is handled independently.
+      type: int32
+      default: 0
+      min: 0
+      max: 1
     EKF2_GRAV_NOISE:
       description:
         short: Accelerometer measurement noise for gravity based observations

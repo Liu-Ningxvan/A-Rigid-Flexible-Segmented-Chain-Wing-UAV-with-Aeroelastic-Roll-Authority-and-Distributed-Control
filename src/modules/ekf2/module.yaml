@@ -102,6 +102,36 @@ parameters:
         3: Vision
       default: 1
       reboot_required: true
+    # [Chainwing Xin2] 改动目的｜公开三项独立限制，允许机型按需抑制不可信的姿态修正。
+    EKF2_ATT_LOCK:
+      description:
+        short: Restrict gravity, stationary updates, and height attitude corrections
+        long: |
+          Configure opt-in observation restrictions for moving or armed vehicles.
+          Legacy EKF2_GRAV_GND and EKF2_HGT_ATT_BLK are also honored.
+          Initial stationary tilt alignment is independent of this mask.
+      type: bitmask
+      bit:
+        0: Restrict gravity fusion to stationary disarmed ground operation
+        1: Ignore stationary status for zero velocity, gyro bias and fixed position aiding when armed
+        2: Restrict height and fake position corrections to navigation states when armed or airborne
+      default: 0
+      min: 0
+      max: 7
+    # [Chainwing Xin2] 改动目的｜保留旧空中隔离参数，使已有外翼配置仍能限制高度与伪位置修正。
+    EKF2_HGT_ATT_BLK:
+      description:
+        short: Limit airborne height and fake position corrections to position and velocity
+        long: >
+          Intended for attitude-only wing estimators. Airborne height and fake position
+          observations cannot directly change attitude, IMU biases or other non-navigation
+          states. Ground alignment and independent attitude aids retain their standard behavior.
+      type: enum
+      values:
+        0: Disabled
+        1: Limit corrections in air
+      default: 0
+      reboot_required: true
     EKF2_IMU_CTRL:
       description:
         short: IMU control

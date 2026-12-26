@@ -154,10 +154,19 @@ void Ekf::controlFusionModes(const imuSample &imu_delayed)
 
 	controlZeroInnovationHeadingUpdate();
 
-	_zero_velocity_update.update(*this, imu_delayed);
+	// [Chainwing Xin2] 改动目的｜禁止静止更新时清空零速和陀螺均值缓存，防止解锁前的样本继续生效。
+	if (stationaryUpdatesBlocked()) {
+		// Discard any pending static gyro average and stale zero-velocity aid.
+		_zero_gyro_update.reset();
+		_zero_velocity_update.reset();
 
-	if (_params.imu_ctrl & static_cast<int32_t>(ImuCtrl::GyroBias)) {
-		_zero_gyro_update.update(*this, imu_delayed);
+	// [Chainwing Xin2] 改动目的｜许可恢复后按原偏置开关更新，保持普通机型的融合路径。
+	} else {
+		_zero_velocity_update.update(*this, imu_delayed);
+
+		if (_params.imu_ctrl & static_cast<int32_t>(ImuCtrl::GyroBias)) {
+			_zero_gyro_update.update(*this, imu_delayed);
+		}
 	}
 
 	// Fake position measurement for constraining drift when no other velocity or position measurements

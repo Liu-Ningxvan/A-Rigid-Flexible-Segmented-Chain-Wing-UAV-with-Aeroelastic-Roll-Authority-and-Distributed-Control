@@ -66,6 +66,9 @@ EKF2::EKF2(bool multi_mode, const px4::wq_config_t &config, bool replay_mode):
 	_param_ekf2_predict_us(_params->filter_update_interval_us),
 	_param_ekf2_delay_max(_params->delay_max_ms),
 	_param_ekf2_imu_ctrl(_params->imu_ctrl),
+	// [Chainwing Xin2] 改动目的｜将姿态锁定和旧高度隔离参数绑定到内核，兼容两套机型配置。
+	_param_ekf2_att_lock(_params->attitude_lock),
+	_param_ekf2_hgt_att_blk(_params->wing_att_iso),
 	_param_ekf2_vel_lim(_params->velocity_limit),
 #if defined(CONFIG_EKF2_AUXVEL)
 	_param_ekf2_avel_delay(_params->auxvel_delay_ms),
@@ -202,6 +205,8 @@ EKF2::EKF2(bool multi_mode, const px4::wq_config_t &config, bool replay_mode):
 	_param_ekf2_mcoef(_params->mcoef),
 #endif // CONFIG_EKF2_DRAG_FUSION
 #if defined(CONFIG_EKF2_GRAVITY_FUSION)
+	// [Chainwing Xin2] 改动目的｜在重力融合构建中绑定地面开关，控制重力观测的适用阶段。
+	_param_ekf2_grav_gnd(_params->gravity_ground_only),
 	_param_ekf2_grav_noise(_params->gravity_noise),
 #endif // CONFIG_EKF2_GRAVITY_FUSION
 	_param_ekf2_imu_pos_x(_params->imu_pos_body(0)),
@@ -2401,6 +2406,11 @@ bool EKF2::UpdateFlowSample(ekf2_timestamps_s &ekf2_timestamps)
 #if defined(CONFIG_EKF2_GNSS)
 void EKF2::UpdateGpsSample(ekf2_timestamps_s &ekf2_timestamps)
 {
+	// [Chainwing Xin2] 改动目的｜禁用 GNSS 时跳过样本处理，避免外翼引入未配置的卫星定位数据。
+	if (_params->gnss_ctrl == 0) {
+		return;
+	}
+
 	// EKF GPS message
 	sensor_gps_s vehicle_gps_position;
 
@@ -2586,12 +2596,18 @@ void EKF2::UpdateSystemFlagsSample(ekf2_timestamps_s &ekf2_timestamps)
 
 		// vehicle_status
 		vehicle_status_s vehicle_status;
+		// [Chainwing Xin2] 改动目的｜复用一次状态读取，确保解锁判断和重力许可来自同一样本。
+		const bool have_vehicle_status = _status_sub.copy(&vehicle_status);
 
-		if (_status_sub.copy(&vehicle_status)
-		    && (ekf2_timestamps.timestamp < vehicle_status.timestamp + 3_s)) {
+		// [Chainwing Xin2] 改动目的｜仍按时效筛选机体状态，避免沿用过期的解锁信息。
+		if (have_vehicle_status && (ekf2_timestamps.timestamp < vehicle_status.timestamp + 3_s)) {
 
 			// initially set in_air from arming_state (will be overridden if land detector is available)
-			flags.in_air = (vehicle_status.arming_state == vehicle_status_s::ARMING_STATE_ARMED);
+			// [Chainwing Xin2] 改动目的｜立即同步解锁状态，在延迟观测到达前限制静止更新。
+			const bool armed = vehicle_status.arming_state == vehicle_status_s::ARMING_STATE_ARMED;
+			flags.in_air = armed;
+			// Apply arming restrictions before fusing the delayed observation samples.
+			_ekf.set_vehicle_armed(armed);
 
 			// let the EKF know if the vehicle motion is that of a fixed wing (forward flight only relative to wind)
 			flags.is_fixed_wing = (vehicle_status.vehicle_type == vehicle_status_s::VEHICLE_TYPE_FIXED_WING);
@@ -2609,14 +2625,36 @@ void EKF2::UpdateSystemFlagsSample(ekf2_timestamps_s &ekf2_timestamps)
 
 		// vehicle_land_detected
 		vehicle_land_detected_s vehicle_land_detected;
+		// [Chainwing Xin2] 改动目的｜缓存着陆消息读取结果，供静止判定和重力许可共用。
+		const bool have_land_status = _vehicle_land_detected_sub.copy(&vehicle_land_detected);
 
-		if (_vehicle_land_detected_sub.copy(&vehicle_land_detected)
-		    && (ekf2_timestamps.timestamp < vehicle_land_detected.timestamp + 3_s)) {
+		// [Chainwing Xin2] 改动目的｜过滤过期着陆消息，避免用旧状态覆盖飞行标志。
+		if (have_land_status && (ekf2_timestamps.timestamp < vehicle_land_detected.timestamp + 3_s)) {
 
 			flags.at_rest = vehicle_land_detected.at_rest;
 			flags.in_air = !vehicle_land_detected.landed;
 			flags.gnd_effect = vehicle_land_detected.in_ground_effect;
 		}
+
+		// [Chainwing Xin2] 改动目的｜取未解锁与静止着陆消息有效期的交集，条件丢失时撤销重力许可。
+#if defined(CONFIG_EKF2_GRAVITY_FUSION)
+
+		// Commander publishes every 500 ms and the land detector every second.
+		// Keep permission on the current IMU clock so an arm update closes it
+		// before the delayed system flag update reaches the fusion horizon.
+		if (have_vehicle_status && vehicle_status.timestamp
+		    && vehicle_status.arming_state == vehicle_status_s::ARMING_STATE_DISARMED
+		    && have_land_status && vehicle_land_detected.timestamp
+		    && vehicle_land_detected.landed && vehicle_land_detected.at_rest) {
+			_ekf.setGroundGravityWindow(math::max(vehicle_status.timestamp, vehicle_land_detected.timestamp),
+							   math::min(vehicle_status.timestamp + 750_ms,
+									     vehicle_land_detected.timestamp + 1500_ms));
+
+		} else {
+			_ekf.setGroundGravityWindow(0, 0);
+		}
+
+#endif // CONFIG_EKF2_GRAVITY_FUSION
 
 		launch_detection_status_s launch_detection_status;
 

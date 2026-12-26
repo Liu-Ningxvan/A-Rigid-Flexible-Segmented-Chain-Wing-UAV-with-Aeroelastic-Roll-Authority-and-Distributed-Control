@@ -49,12 +49,16 @@ void Ekf::controlFakePosFusion()
 
 	if (fake_pos_data_ready) {
 
+		// [Chainwing Xin2] 改动目的｜结合解锁限制判断静止是否可信，防止伪位置绕过零速更新限制。
+		// A rejected stationary flag must not substitute a fixed-position constraint for ZUPT.
+		const bool trusted_at_rest = _control_status.flags.vehicle_at_rest && !stationaryUpdatesBlocked();
 		Vector2f obs_var;
 
 		if (_control_status.flags.in_air && _control_status.flags.tilt_align) {
 			obs_var(0) = obs_var(1) = sq(fmaxf(_params.pos_noaid_noise, 1.f));
 
-		} else if (!_control_status.flags.in_air && _control_status.flags.vehicle_at_rest) {
+		// [Chainwing Xin2] 改动目的｜仅在可信静止时收紧地面观测噪声，避免运动中强制对准。
+		} else if (!_control_status.flags.in_air && trusted_at_rest) {
 			// Accelerate tilt fine alignment by fusing more
 			// aggressively when the vehicle is at rest
 			obs_var(0) = obs_var(1) = sq(0.01f);
@@ -75,7 +79,8 @@ void Ekf::controlFakePosFusion()
 				      Vector2f(getStateVariance<State::pos>()) + obs_var,    // innovation variance
 				      innov_gate);                                           // innovation gate
 
-		const bool enable_valid_fake_pos = _control_status.flags.constant_pos || _control_status.flags.vehicle_at_rest;
+		// [Chainwing Xin2] 改动目的｜用同一静止条件判定伪位置有效性，保留显式定点约束。
+		const bool enable_valid_fake_pos = _control_status.flags.constant_pos || trusted_at_rest;
 		const bool enable_fake_pos = !enable_valid_fake_pos
 					     && (getTiltVariance() > sq(math::radians(3.f)))
 					     && !(_params.imu_ctrl & static_cast<int32_t>(ImuCtrl::GravityVector))
@@ -110,8 +115,9 @@ bool Ekf::runFakePosStateMachine(const bool enable_conditions_passing, bool stat
 		if (enable_conditions_passing) {
 			if (!aid_src.innovation_rejected) {
 				for (unsigned i = 0; i < 2; i++) {
+					// [Chainwing Xin2] 改动目的｜标记水平伪位置来源，使其遵循与高度观测相同的姿态隔离规则。
 					fuseDirectStateMeasurement(aid_src.innovation[i], aid_src.innovation_variance[i], aid_src.observation_variance[i],
-								   State::pos.idx + i);
+								   State::pos.idx + i, true);
 				}
 
 				aid_src.fused = true;
