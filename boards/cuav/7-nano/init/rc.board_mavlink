@@ -1,0 +1,37 @@
+#!/bin/sh
+# [Chainwing Xin2] 板级接口｜为 40099 的 HITL 按板号设置 MAVLink 标识、UDP 端口和执行器映射。
+
+# HIL skips rc.board_sensors, which normally restores saved IP settings.
+if param compare SYS_AUTOSTART 40099
+then
+	if param compare SYS_HITL 1
+	then
+		netman update
+		param set-default MAV_2_BROADCAST 0
+		param set-default MAV_2_MODE 2
+		param set-default HIL_ACT_FUNC1 201
+		param set-default HIL_ACT_FUNC2 202
+		param set-default HIL_ACT_FUNC5 101
+		if param compare RSLS_BOARD_ID 0
+		then
+			param set-default MAV_SYS_ID 1
+			param set-default HIL_ACT_FUNC6 102
+			param set-default MAV_2_UDP_PRT 14561
+		elif param compare RSLS_BOARD_ID 1
+		then
+			param set-default MAV_SYS_ID 2
+			param set-default MAV_2_UDP_PRT 14562
+		elif param compare RSLS_BOARD_ID 2
+		then
+			param set-default MAV_SYS_ID 3
+			param set-default MAV_2_UDP_PRT 14563
+		elif param compare RSLS_BOARD_ID 3
+		then
+			param set-default MAV_SYS_ID 4
+			param set-default MAV_2_UDP_PRT 14564
+		else
+			param set-default MAV_SYS_ID 5
+			param set-default MAV_2_UDP_PRT 14565
+		fi
+	fi
+fi

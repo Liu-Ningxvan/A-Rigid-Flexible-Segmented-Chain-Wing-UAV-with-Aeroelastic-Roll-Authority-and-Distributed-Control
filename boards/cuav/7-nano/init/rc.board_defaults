@@ -18,3 +18,30 @@ param set-default BAT1_A_PER_V 24
 param set-default USB_MAV_MODE 5
 
 safety_button start
+
+# [Chainwing Xin2] 改动目的｜为 40099 分开设置舵机和电机定时器，使两类输出使用各自的刷新率。
+# Chainwing only: TIM5 drives M1/M2 servos; TIM4 drives M5/M6 motors.
+# The board sensor script applies the 5 V I/O level after airframe defaults.
+if param compare SYS_AUTOSTART 40099
+then
+	param set-default PWM_LEVEL_CONT 1
+	param set-default PWM_MAIN_TIM0 333
+	# Migrate only the former servo rate if it was explicitly saved.
+	# [Chainwing Xin2] 改动目的｜只迁移已保存的旧舵机频率，保留其他用户设置。
+	if param compare PWM_MAIN_TIM0 50
+	then
+		param set PWM_MAIN_TIM0 333
+	fi
+	param set-default PWM_MAIN_TIM1 400
+	param set-default PWM_MAIN_FUNC1 201
+	param set-default PWM_MAIN_FUNC2 202
+	param set-default PWM_MAIN_FUNC5 101
+
+	# [Chainwing Xin2] 改动目的｜仅中心板使用第二路电机，外翼关闭 M6 映射。
+	if param greater RSLS_BOARD_ID 0
+	then
+		param set-default PWM_MAIN_FUNC6 0
+	else
+		param set-default PWM_MAIN_FUNC6 102
+	fi
+fi
