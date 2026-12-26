@@ -1,0 +1,6 @@
+# Keep the byte representation of formerly separate submodule trees.
+simulation/flightgear/flightgear_bridge/** -text !eol
+simulation/gazebo-classic/sitl_gazebo-classic/** -text !eol
+simulation/gz/** -text !eol
+simulation/jmavsim/jMAVSim/** -text !eol
+simulation/jsbsim/jsbsim_bridge/** -text !eol

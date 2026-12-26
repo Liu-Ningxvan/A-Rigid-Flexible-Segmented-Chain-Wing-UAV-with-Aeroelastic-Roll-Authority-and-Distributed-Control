@@ -1,0 +1,19 @@
+# Keep the byte representation of formerly separate submodule trees.
+drivers/actuators/vertiq_io/iq-module-communication-cpp/** -text !eol
+drivers/cyphal/legacy_data_types/** -text !eol
+drivers/cyphal/libcanard/** -text !eol
+drivers/cyphal/public_regulated_data_types/** -text !eol
+drivers/gps/devices/** -text !eol
+drivers/uavcan/libdronecan/dsdl/** -text !eol
+drivers/uavcan/libdronecan/libuavcan/dsdl_compiler/pydronecan/** -text !eol
+lib/cdrstream/cyclonedds/** -text !eol
+lib/cdrstream/rosidl/** -text !eol
+lib/crypto/libtomcrypt/** -text !eol
+lib/crypto/libtommath/** -text !eol
+lib/crypto/monocypher/** -text !eol
+lib/events/libevents/** -text !eol
+lib/heatshrink/heatshrink/** -text !eol
+modules/mavlink/mavlink/** -text !eol
+modules/mavlink/mavlink/pymavlink/** -text !eol
+modules/uxrce_dds_client/Micro-XRCE-DDS-Client/** -text !eol
+modules/zenoh/zenoh-pico/** -text !eol

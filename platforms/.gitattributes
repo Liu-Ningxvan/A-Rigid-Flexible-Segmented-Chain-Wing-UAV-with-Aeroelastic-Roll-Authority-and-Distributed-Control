@@ -1,0 +1,3 @@
+# Keep the byte representation of formerly separate submodule trees.
+nuttx/NuttX/apps/** -text !eol
+nuttx/NuttX/nuttx/** -text !eol
