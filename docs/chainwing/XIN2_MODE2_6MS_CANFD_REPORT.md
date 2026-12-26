@@ -1,5 +1,7 @@
 # Xin2 双架构时钟与 CAN FD 核对
 
+> v2 须使用同版五板。`MotorReady=4` 与 `MotorPermit=32` 分别是观测健康位和参考标志位，地面先收齐四翼 24 ms 内的有效回执再给动力。主路从未可用时，模式 1 路由在等待 100 ms 且副路连续有三次有效进展后切换。此处的路由设置与控制架构独立。 详见[当前权限与硬件边界](../../CHAINWING_MODIFICATIONS.md)。
+
 本页命令及仿真资源路径以 [Tools/simulation/chainwing](../../Tools/simulation/chainwing/) 为基准。可从仓库根目录执行 `cd Tools/simulation/chainwing`。飞控路径以 [PX4 根目录](../../) 为基准。
 
 | 项目 | MODE 1 | MODE 2 |

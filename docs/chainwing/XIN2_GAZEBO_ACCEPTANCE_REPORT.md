@@ -1,5 +1,7 @@
 # Xin2 五板仿真与构建验证范围
 
+> 本页记录首版 f083c4d 的历史验收，数值保留用于对照。v2 改用独立工作队列、独立地面授权与校零订阅，主机测试扩展至 18 项。 详见[当前权限与硬件边界](../../CHAINWING_MODIFICATIONS.md)。
+
 本页命令及仿真资源路径以 [Tools/simulation/chainwing](../../Tools/simulation/chainwing/) 为基准。可从仓库根目录执行 `cd Tools/simulation/chainwing`。飞控路径以 [PX4 根目录](../../) 为基准。
 
 本页记录本地复核的范围。上游为 PX4 v1.16.0 `6ea3539157ca358c70a515878b77077af7d4611d`，固件源码提交为 `f083c4db8d18514023f121c48f897927738317ba`。验证环境为 Ubuntu 24.04、WSL2、Gazebo Harmonic、gz-sim 8.10、Python 3.12 和 Arm GNU 13.2。仅使用本地仿真、离线数值数据和 UDP 回环。

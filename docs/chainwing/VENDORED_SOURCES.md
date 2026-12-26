@@ -1,15 +1,17 @@
 # 源码来源、版本锁与单仓库边界
 
-仓库以 PX4 为根目录。普通 `git clone` 取得全部 38,270 个跟踪条目，包含源码、依赖、配套工程与文档。表中所有字节数均指原始来源树，符号链接按目标字符串计，不含本次新增批注、生成文件和 Git 元数据。
+仓库以 PX4 为根目录。普通 `git clone` 取得全部 38,273 个跟踪条目，包含源码、依赖、配套工程与文档。主树计去独立批注后的 v2 固件，其他树计原始来源树，符号链接按目标字符串计，不含本次新增批注、生成文件和 Git 元数据。
 
 | 计数范围 | 来源树 | 源文件及链接 | 原始字节 |
 |---|---:|---:|---:|
-| 已验收 PX4 主树，排除子模块指针 | 1 | 12,484 | 366,448,132 |
+| v2 去批注 PX4 主树，排除子模块指针 | 1 | 12,487 | 366,472,901 |
 | 已初始化的 25 个一级子模块及 1 个嵌套子模块 | 26 | 25,579 | 580,397,889 |
 | 原构建阶段另取的 Micro-CDR、PX4-OpticalFlow 和 KLT | 3 | 87 | 318,516 |
-| **可还原原始 Git 树的源码合计** | **30** | **38,150** | **947,164,537** |
+| **可复核 Git 树的源码合计** | **30** | **38,153** | **947,189,306** |
 
-固件基于上游 `6ea3539157ca358c70a515878b77077af7d4611d`。主树固定到 `f083c4db8d18514023f121c48f897927738317ba`。下表区分主源码、各子仓库和构建依赖，同一文件只计一次。上游的 `.gitmodules` 作为来源记录保留在各自目录。仓库索引不含 160000 条目，内层不含 Git 目录或子模块指针文件。
+v2 的源码提交仅标识固件和配套逻辑，随后的文档和清单提交单独计。含批注的主树有 12,487 项、366,502,939 B。通过应用相对上游的补丁复算 `annotated_tree`。去批注 `tree` 仍含全部 v2 代码，不能直接与首版 `f083c4d` 比较。补丁 SHA-256 为 `6066bd1c2f43055760bfa247bbc72d79333bd3532217d2ed5685d87a6c760856`。
+
+固件基于上游 `6ea3539157ca358c70a515878b77077af7d4611d`。主树固定到 `a693d580e607e2f00616149785d039e47711d51c`。下表区分主源码、各子仓库和构建依赖，同一文件只计一次。上游的 `.gitmodules` 作为来源记录保留在各自目录。仓库索引不含 160000 条目，内层不含 Git 目录或子模块指针文件。
 
 ## 内嵌目录
 
@@ -17,7 +19,7 @@
 
 | 源码位置 | 固定提交 | 文件数 | 字节数 | 用途 |
 |---|---|---:|---:|---|
-| [`./`](../../) | `f083c4db8d18514023f121c48f897927738317ba` | 12,484 | 366,448,132 | 主树与 Xin2 的 85 处文件差异 |
+| [`./`](../../) | `a693d580e607e2f00616149785d039e47711d51c` | 12,487 | 366,472,901 | 主树与 Xin2 的 91 处文件差异 |
 | [`Tools/simulation/flightgear/flightgear_bridge/`](../../Tools/simulation/flightgear/flightgear_bridge/) | `f47ce7b5fbbb3aa43d33d2be1f6cd3746b13d5bf` | 27 | 1,501,971 | FlightGear 仿真桥，保留上游代码 |
 | [`Tools/simulation/gazebo-classic/sitl_gazebo-classic/`](../../Tools/simulation/gazebo-classic/sitl_gazebo-classic/) | `70683dc759cbd3ebccfa78429b564f8b1fb5d149` | 512 | 195,059,419 | Gazebo Classic 模型和旧版桥接 |
 | [`Tools/simulation/gz/`](../../Tools/simulation/gz/) | `e05f4312d3f28aa621157610584a4870406cb6d3` | 178 | 55,714,520 | Gazebo Harmonic 上游模型与世界 |
@@ -53,7 +55,7 @@
 - `libuavcan` 本体已在 [PX4 的 DroneCAN 源码](../../src/drivers/uavcan/libdronecan/libuavcan/)中。DSDL 和 Python 编译工具以各自的提交固定。7-Nano 目标使用本项目的双路 SocketCAN FD，保留这部分上游代码有利于查阅完整基线。
 - [Micro-CDR](https://github.com/eProsima/Micro-CDR/tree/3d1b17703c7cf4f22def2910bc845bdb5152d7b5) 对应 Micro XRCE-DDS 的 v2.0.1 要求。[PX4-OpticalFlow](https://github.com/PX4/PX4-OpticalFlow/tree/8758bd5567aadf2f8ab5deee97701d2c495d0756) 与它的 KLT 子模块沿用原验证构建实际使用的提交。默认 SITL 全目标用到这些代码，构建目录不需要再下载滚动分支。
 - 此版本的 PX4 没有单独的 Eigen 子模块。[Plant 构建](../../Tools/simulation/chainwing/plant/CMakeLists.txt) 用 `find_package(Eigen3 3.4 REQUIRED NO_MODULE)` 从系统的 `libeigen3-dev` 取得 Eigen。Gazebo Harmonic、OpenCV、交叉编译器及 Python 包同样按[安装指南](../../Tools/simulation/chainwing/README.md)准备。
-- 控制器的九项 Host CTest 不依赖 GoogleTest。额外的上游 EKF2 GTest 目标使用 [上游固定版本](../../cmake/gtest/CMakeLists.txt.in) `b796f7d44681514f58a683a3a71ff17c94edb0c1`，首次单独开启该套件需要网络或同版本本地归档。它不属于本次交付的两个默认构建目标。
+- 控制器的18 项 Host CTest 不依赖 GoogleTest。额外的上游 EKF2 GTest 目标使用 [上游固定版本](../../cmake/gtest/CMakeLists.txt.in) `b796f7d44681514f58a683a3a71ff17c94edb0c1`，首次单独开启该套件需要网络或同版本本地归档。它不属于本次交付的两个默认构建目标。
 - 本次保留上游原本追踪的设计文件、示例日志、测试向量、图像、压缩包、引导程序及各子目录版权声明。体积最大的文件是 Gazebo Classic 的 Matrice 100 模型，36,250,800 B。没有 50 MB 或以上的单文件。用户的飞行记录、验证数据和本机构建缓存不属于这些上游资源。
 - [PX4 许可证](PX4-LICENSE) 与根目录的 [LICENSE](../../LICENSE) 内容一致。各子仓库按原有许可和标注分发，请对照目录内的 `LICENSE`、`COPYING`、`NOTICE` 和各文件头部。
 
@@ -83,6 +85,6 @@ python3 Tools/simulation/chainwing/tools/verify_px4_sources.py
 git ls-tree -rl HEAD | awk '$2=="blob" { n++; bytes+=$4 } END { print n, bytes }'
 ```
 
-[核对工具](../../Tools/simulation/chainwing/tools/verify_px4_sources.py) 按文件内容、可执行位和符号链接目标计算 Git 对象标识。复算每棵来源树时，在内存中把其子模块还原成原始提交记录，并单独验证每个实际交付的子树。上游 README 只取分隔标记后的原文。`docs/chainwing`、`Tools/simulation/chainwing`、两篇专题说明、三个新增的 `.gitattributes`、根目录的 `.git` 和 `build` 不参与主树哈希。三个构建依赖单独校验。主树同时检查含批注的 `annotated_tree` 和移除本次独立批注行后的原始 `tree`。三处规则分别位于 `Tools/`、`src/`、`platforms/`，防止合仓后继承 PX4 的换行转换，保留原子模块字节。
+[核对工具](../../Tools/simulation/chainwing/tools/verify_px4_sources.py) 按文件内容、可执行位和符号链接目标计算 Git 对象标识。复算每棵来源树时，在内存中把其子模块还原成原始提交记录，并单独验证每个实际交付的子树。上游 README 只取分隔标记后的原文。`docs/chainwing`、`Tools/simulation/chainwing`、两篇专题说明、三个新增的 `.gitattributes`、根目录的 `.git` 和 `build` 不参与主树哈希。三个构建依赖单独校验。主树同时检查含批注的 `annotated_tree` 和仅移除独立批注行后的 v2 归一化 `tree`。三处规则分别位于 `Tools/`、`src/`、`platforms/`，防止合仓后继承 PX4 的换行转换，保留原子模块字节。
 
 [配置入口](../../Tools/simulation/chainwing/tools/configure_px4.py) 在构建目录的 `px4-source` 内建立链接视图。只有版本生成、子模块存在性、固件封装及依赖定位等构建片段在视图内适配。NuttX 与需要写入的配置区使用临时副本，IDE 和可选测试生成文件留在视图中。清除相应的 `build-…` 目录即可移除该视图。请勿把视图作为另一份源码维护。更换机型或修改控制源码后重新配置，并按[差异审阅说明](../../CHAINWING_MODIFICATIONS.md)重新核准受影响的版本锁、补丁及参考数据。

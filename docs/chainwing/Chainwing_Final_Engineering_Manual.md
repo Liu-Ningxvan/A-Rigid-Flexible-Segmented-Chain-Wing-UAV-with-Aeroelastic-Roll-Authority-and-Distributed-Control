@@ -1,5 +1,7 @@
 # Xin2 五板工程手册
 
+> v2 实板未获放行。五板须同版。`RSLS_THR_MAX=0` 不再锁舵。`RSLS_GND_PIVOT` 默认关闭，CH6/CH7 仅为隔离地面试验的校零和转向开关分配。实板急停、撤销、舵向和失信号保护须分开验证。 详见[当前权限与硬件边界](../../CHAINWING_MODIFICATIONS.md)。
+
 本页命令及仿真资源路径以 [Tools/simulation/chainwing](../../Tools/simulation/chainwing/) 为基准。可从仓库根目录执行 `cd Tools/simulation/chainwing`。飞控路径以 [PX4 根目录](../../) 为基准。
 
 本工程在同一套 2 kg 载荷、15 m/s 标称空速的飞机模型上运行两种控制架构。要验证代码和数据能否复现，先按 [README](../../Tools/simulation/chainwing/README.md) 安装依赖。一次克隆已包含 [PX4 v1.16.0 定制源码](../../) 和 [全部 85 项改动原因](../../CHAINWING_MODIFICATIONS.md)。在仿真工具目录执行 `bash tools/build_xin1.sh` 完成仿真构建，单独检查控制器或 PWM 源码时可以跳过编译完整固件。
@@ -39,7 +41,7 @@ python3 tools/sim_switch.py status
 
 ## 地面与飞行边界
 
-- `scripts/launch.sh` 先设 `RSLS_THR_CMD_MAX=0.20`，再加载通用参数。`scripts/faithful-params.sh` 中的 1.0 仅在变量未设置时生效。测试夹具专用变量 `XIN0_TEST_THR_CAP` 保持优先，取值检查为有限且在 0 到 1 之间。默认保护覆盖整次会话，包括延迟空投。`RSLS_THR_MAX` 另行限制电机输出。
+- `scripts/launch.sh` 先设 `RSLS_THR_CMD_MAX=0.20`，再加载通用参数。`scripts/faithful-params.sh` 中的 1.0 仅在变量未设置时生效。测试夹具专用变量 `XIN0_TEST_THR_CAP` 保持优先，取值检查为有限且在 0 到 1 之间。默认保护覆盖整次会话，包括延迟空投。`RSLS_THR_MAX` 另行限制电机输出。零油门转向一旦得到专门许可，机架 40099 的 `RSLS_GND_MAX` 允许单侧最高 0.32。零杆量不等于停桨，不能用软件地面锁代替急停。
 - `--air-spawn` 只准备空中初值。飞机仍在跑道，GUI 仪表板要先通过五板健康、对准、位置、姿态、解锁、低油门和稳定时间检查。无头冒烟不释放模型。
 - [起降门控和 Hold](XIN2_HOLD_LOGIC_REPORT.md)、ZeroCal、WatchdogV3b、地面锁和舵面限幅仍参与运行。测试脚本不会替代 Commander 的解锁检查。
 - 仿真慢拍由相应架构决定。实板 CAN 总线负载、时延、PWM 波形和机械安装需要另外验收。[PWM 核对](XIN2_PWM333_REPORT.md) 和 [CAN 说明](XIN2_MODE2_6MS_CANFD_REPORT.md) 列出检查范围。

@@ -1,5 +1,7 @@
 # 起飞门控、着陆 Hold 与地面保护
 
+> v2 的 `RSLS_INT_GATE_EN` 只影响积分冻结，关闭后仍跟踪起降阶段和地面混控。复飞首个有效慢拍继续保持。Active 拒绝软件地面锁，零油门转向默认关闭。 详见[当前权限与硬件边界](../../CHAINWING_MODIFICATIONS.md)。
+
 C0 的 `TakeoffIntegralGate` 负责五板共享的起降判据。MODE 1 与 MODE 2 共用同一组参数。刷写、真实机体滑跑和试飞不在本次软件验证范围内。
 
 | 阶段 | 条件 | 含义 |
