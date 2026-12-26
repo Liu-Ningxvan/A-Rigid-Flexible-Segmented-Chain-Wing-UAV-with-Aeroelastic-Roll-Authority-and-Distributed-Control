@@ -53,14 +53,17 @@ class Missions:
                 self.pivot_switch.pivot_pwm = 1900 if speed == 0 else 1000
                 psi=self.dash.live_envelope()[26]
                 try:
-                    self.hold(name,14,lambda f,w:(0,0,speed,sign*1000),lambda f,w: sign*((f[26]-psi+180)%360-180)>=90)
-                    self.note('target_'+name)
-                except RuntimeError as e:
-                    if 'target not reached' not in str(e):raise
-                    self.note('missed_'+name,reason=str(e))
+                    try:
+                        self.hold(name,14,lambda f,w:(0,0,speed,sign*1000),lambda f,w: sign*((f[26]-psi+180)%360-180)>=90)
+                        self.note('target_'+name)
+                    except RuntimeError as e:
+                        if 'target not reached' not in str(e):raise
+                        self.note('missed_'+name,reason=str(e))
+                    # [Chainwing Xin2] 保持原有高位至零杆制动窗结束，带油门试验始终低位。
+                    self.axes = (0,0,0,0)
+                    self.hold('coast_'+name,1.7,lambda f,w:(0,0,0,0))
                 finally:
                     self.pivot_switch.pivot_pwm = 1000
-                self.hold('coast_'+name,1.7,lambda f,w:(0,0,0,0))
         self.note('finished')
 
     def air_suite(self,job):

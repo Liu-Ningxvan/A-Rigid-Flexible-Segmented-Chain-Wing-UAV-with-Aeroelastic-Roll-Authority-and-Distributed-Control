@@ -1,17 +1,17 @@
 {
   "upstream": "6ea3539157ca358c70a515878b77077af7d4611d",
-  "tag": "v1.16.0-16-ga693d580",
-  "branch": "feat/v2-p0-hardening",
+  "tag": "v1.16.0-17-g69f2b442",
+  "branch": "feat/v3-flight-and-follower",
   "nuttx_version": "12.12.0",
-  "patch_sha256": "6066bd1c2f43055760bfa247bbc72d79333bd3532217d2ed5685d87a6c760856",
+  "patch_sha256": "70e14446e725a63d4f6d746ef319a4920d7cacd65cdde0672e4e3f8fe3e4424d",
   "repos": {
     ".": {
-      "sha": "a693d580e607e2f00616149785d039e47711d51c",
+      "sha": "69f2b442d86dd4ed81817117a980bda4e47f12d6",
       "kind": "root",
-      "files": 12487,
-      "bytes": 366472901,
-      "tree": "5249cef3ec5139f6f0699747985f0199e423b801",
-      "annotated_tree": "2d7126a02b0a885b37fabf5d80fc486f73e613a3"
+      "files": 12489,
+      "bytes": 366491024,
+      "tree": "8e5b91aaea21ad9171fab51f3374494efa7548fc",
+      "annotated_tree": "b4c04d60814fa07cbcebb47af8214901b11ad739"
     },
     "Tools/simulation/flightgear/flightgear_bridge": {
       "sha": "f47ce7b5fbbb3aa43d33d2be1f6cd3746b13d5bf",
@@ -227,5 +227,5 @@
     "Tools/simulation/jsbsim/jsbsim_bridge/models/ATI-Resolution": "40571cd808a204f4062128daeb6bb6db8c134c48",
     "Tools/simulation/jsbsim/jsbsim_bridge/models/Rascal": "d0d1db1961549e557885002cf9c3cff40cc27be2"
   },
-  "patch_files": 91
+  "patch_files": 93
 }

@@ -142,7 +142,8 @@ export RSLS_CAN2_RX_PORT="${RSLS_CAN2_RX_PORT:-19502}" RSLS_CAN2_TX_PORT="${RSLS
 export PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=chainwing_ground_takeoff PX4_SYS_AUTOSTART=40099 PX4_SIMULATOR=gz
 export PX4_SIM_SPEED_FACTOR="$speed" CHAINWING_AIR_SPAWN="$air_spawn"
 export RSLS_SITL_GCS_ISOLATION=1 RSLS_SITL_PHASE_SYNC=1
-export PX4_PARAM_FD_FAIL_R=80 PX4_PARAM_FD_FAIL_R_TTRI=0.3
+# [Chainwing Xin2] 与 40099 实板一致，不在仿真放宽滚转故障门限。
+export PX4_PARAM_FD_FAIL_R=60 PX4_PARAM_FD_FAIL_R_TTRI=0.3
 # CAN routing 0 mirrors both lanes. It is independent of RSLS_ARCH_MODE.
 if [[ -n "${XIN2_ACCEPT_MODE:-}" ]]; then
     export PX4_PARAM_RSLS_CAN_MODE=0
@@ -278,7 +279,9 @@ if isolate_test_gcs and os.getenv('XIN2_ACCEPT_MODE') == '2':
         raise SystemExit('Unexpected SITL logger startup layout')
     start_path.write_text(start_text.replace(before, 'set LOGGER_ARGS "-p vehicle_angular_velocity"', 1))
 with (work/'etc/init.d-posix/rcS').open('a') as file:
-    file.write('\nrsls_manual_tools start "$px4_instance" "$RSLS_MANUAL_TLM_PORT"\n')
+    # [Chainwing Xin2] 纯固件验收省略全五板遥测助手，手飞默认照常启用只读遥测。
+    if not (isolate_test_gcs and os.getenv('XIN2_NATIVE_ONLY') == '1'):
+        file.write('\nrsls_manual_tools start "$px4_instance" "$RSLS_MANUAL_TLM_PORT"\n')
     file.write('if [ "$px4_instance" = "0" ]; then\n'
                '    commander mode stabilized\n'
                'fi\n')

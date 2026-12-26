@@ -204,6 +204,17 @@ def score(record):
     # [Chainwing Xin2] 原始执行错误优先。地面试验还需保留转角超时和六路禁转实测。
     if cap.get('job') == 'ground':
         res['ground'] = ground_outcome(events, t, m)
+        # [Chainwing Xin2] 单独记录松杆后最大同向过冲和末速，不用任务退出码替代 90° 达标。
+        coast = res['ground']['coast'] = {}
+        for name in res['ground']['turns']:
+            if name not in events or 'coast_'+name not in events: continue
+            turn, release = events[name], events['coast_'+name]
+            i = nearest(t,turn['end_s'])
+            end = nearest(t,release['end_s'])
+            yaw = (1 if name.endswith('_r') else -1)*(psi[i:end+1]-psi[i])
+            if len(yaw):
+                coast[name] = dict(speed_m_s=rows['groundspeed_m_s'][i],peak_deg=np.max(yaw),
+                                   delta_deg=yaw[-1],end_speed_m_s=rows['groundspeed_m_s'][end])
         if res['status'] == 'ok':
             res['status'] = res['ground']['status']
     res=pure(res)

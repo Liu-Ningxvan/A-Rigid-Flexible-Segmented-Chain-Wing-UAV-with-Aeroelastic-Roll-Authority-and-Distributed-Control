@@ -2,22 +2,16 @@
 #include <drivers/drv_hrt.h>
 #include <px4_platform_common/module.h>
 #include <px4_platform_common/px4_work_queue/ScheduledWorkItem.hpp>
-#include <uORB/Publication.hpp>
 #include <uORB/Subscription.hpp>
 #include <uORB/topics/actuator_armed.h>
 #include <uORB/topics/actuator_motors.h>
 #include <uORB/topics/actuator_servos.h>
 #include <uORB/topics/airspeed_validated.h>
-#include <uORB/topics/arming_check_reply.h>
-#include <uORB/topics/arming_check_request.h>
 #include <uORB/topics/manual_control_setpoint.h>
-#include <uORB/topics/register_ext_component_reply.h>
-#include <uORB/topics/register_ext_component_request.h>
 #include <uORB/topics/rsls_can_status.h>
 #include <uORB/topics/rsls_ctrl_status.h>
 #include <uORB/topics/vehicle_angular_velocity.h>
 #include <uORB/topics/vehicle_attitude.h>
-#include <uORB/topics/vehicle_command.h>
 #include <uORB/topics/vehicle_local_position.h>
 #include <uORB/topics/vehicle_status.h>
 
@@ -58,6 +52,8 @@ public:
 		if (_fd < 0 || setsockopt(_fd, IPPROTO_IP, IP_MULTICAST_IF, &loopback, sizeof(loopback)) ||
 		    setsockopt(_fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl))) { return false; }
 
+		// [Chainwing Xin2] 隔离试验若慢于实时 20 倍，提高遥测频率，保持原有接收端过期检查。
+		if (std::getenv("XIN2_ACCEPT_TRACE")) { _telemetryInterval = 20_ms; }
 		ScheduleOnInterval(10_ms);
 		return true;
 	}
@@ -104,65 +100,7 @@ private:
 		return stamp && now >= stamp && now - stamp <= limit;
 	}
 
-	void followerMode(hrt_abstime now, bool attitudeOk)
-	{
-		if (_checkId < 0) {
-			register_ext_component_reply_s reply{};
-
-			while (_registrationReply.update(&reply)) {
-				if (reply.success && reply.request_id == _registrationId && reply.mode_id >= 0 &&
-				    reply.arming_check_id >= 0) {
-					_mode = reply.mode_id;
-					_checkId = reply.arming_check_id;
-					PX4_INFO("RSLS follower external mode %d", _mode);
-					break;
-				}
-			}
-
-			if (_checkId < 0 && (!_lastRequest || now - _lastRequest >= 1_s)) {
-				register_ext_component_request_s request{};
-				request.timestamp = now;
-				request.request_id = now;
-				_registrationId = now;
-				strncpy(request.name, "RSLS CAN follower", sizeof(request.name) - 1);
-				request.px4_ros2_api_version = register_ext_component_request_s::LATEST_PX4_ROS2_API_VERSION;
-				request.register_arming_check = true;
-				request.register_mode = true;
-				_register.publish(request);
-				_lastRequest = now;
-			}
-
-			return;
-		}
-
-		arming_check_request_s check{};
-
-		if (_armingRequest.update(&check)) {
-			arming_check_reply_s answer{};
-			answer.timestamp = now;
-			answer.request_id = check.request_id;
-			answer.registration_id = _checkId;
-			answer.can_arm_and_run = attitudeOk;
-			answer.mode_req_angular_velocity = true;
-			answer.mode_req_attitude = true;
-			_armingReply.publish(answer);
-		}
-
-		if (attitudeOk && _status.system_id && !_armed.armed && _status.nav_state != _mode &&
-		    now - _lastMode > 700_ms) {
-			vehicle_command_s cmd{};
-			cmd.timestamp = now;
-			cmd.command = vehicle_command_s::VEHICLE_CMD_SET_NAV_STATE;
-			cmd.param1 = _mode;
-			cmd.target_system = _status.system_id;
-			cmd.target_component = _status.component_id;
-			cmd.source_system = cmd.target_system;
-			cmd.source_component = cmd.target_component;
-			_command.publish(cmd);
-			_lastMode = now;
-		}
-	}
-
+	// [Chainwing Xin2] 所有板只做遥测，外部模式、就绪与解锁由固件唯一注册。
 	void Run() override
 	{
 		if (should_exit()) {
@@ -187,9 +125,7 @@ private:
 		const bool attitudeOk = fresh(now, _att.timestamp) && fresh(now, _gyro.timestamp) &&
 					std::isfinite(_att.q[0]) && std::isfinite(_gyro.xyz[0]);
 
-		if (_board > 0) { followerMode(now, attitudeOk); }
-
-		if (now - _lastTelemetry < 50_ms) { return; }
+		if (now - _lastTelemetry < _telemetryInterval) { return; }
 
 		_lastTelemetry = now;
 		_manualSub.update(&_manual);
@@ -228,9 +164,7 @@ private:
 	const unsigned _board;
 	int _fd{-1};
 	sockaddr_in _destination{};
-	hrt_abstime _lastTelemetry{}, _lastRequest{}, _lastMode{};
-	uint64_t _registrationId{};
-	int _mode{-1}, _checkId{-1};
+	hrt_abstime _lastTelemetry{}, _telemetryInterval{50_ms};
 	unsigned _missedTotal{}, _previousMisses{};
 
 	actuator_armed_s _armed{};
@@ -250,11 +184,7 @@ private:
 	     _manualSub{ORB_ID(manual_control_setpoint)}, _canSub{ORB_ID(rsls_can_status)},
 	     _ctrlSub{ORB_ID(rsls_ctrl_status)}, _attSub{ORB_ID(vehicle_attitude)},
 	     _gyroSub{ORB_ID(vehicle_angular_velocity)}, _posSub{ORB_ID(vehicle_local_position)},
-	     _statusSub{ORB_ID(vehicle_status)}, _registrationReply{ORB_ID(register_ext_component_reply)},
-	     _armingRequest{ORB_ID(arming_check_request)};
-	uORB::Publication<register_ext_component_request_s> _register{ORB_ID(register_ext_component_request)};
-	uORB::Publication<arming_check_reply_s> _armingReply{ORB_ID(arming_check_reply)};
-	uORB::Publication<vehicle_command_s> _command{ORB_ID(vehicle_command)};
+	     _statusSub{ORB_ID(vehicle_status)};
 };
 
 extern "C" __EXPORT int rsls_manual_tools_main(int argc, char *argv[])
