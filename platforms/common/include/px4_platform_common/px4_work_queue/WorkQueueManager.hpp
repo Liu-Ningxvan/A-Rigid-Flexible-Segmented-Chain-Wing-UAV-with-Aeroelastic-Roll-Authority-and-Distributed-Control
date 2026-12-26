@@ -48,6 +48,8 @@ struct wq_config_t {
 
 namespace wq_configurations
 {
+// [Chainwing Xin2] 五段解码独立栈，按工作项首次请求创建，同级调度，不占陀螺队列。
+static constexpr wq_config_t rsls_ctrl{"wq:rsls_ctrl", 8192, 0};
 static constexpr wq_config_t rate_ctrl{"wq:rate_ctrl", 3150, 0}; // PX4 inner loop highest priority
 
 static constexpr wq_config_t SPI0{"wq:SPI0", 2392, -1};
