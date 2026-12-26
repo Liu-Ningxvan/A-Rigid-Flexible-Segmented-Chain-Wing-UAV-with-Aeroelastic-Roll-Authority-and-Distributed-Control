@@ -1,0 +1,38 @@
+#!/bin/sh
+# [Chainwing Xin2] 机型配置｜为五板控制器加载公共默认值，再按中心板和外翼职责分配传感器及输出。
+#
+# @name Chainwing RSLS
+# @type Flying Wing
+# @class Plane
+#
+. ${R}etc/init.d/rc.fw_defaults
+
+# Xin2 uses the same architecture on all five boards. A saved MODE 1
+# selection overrides this MODE 2 default.
+param set-default RSLS_ARCH_MODE 2
+param set-default IMU_GYRO_CUTOFF 40
+param set-default IMU_GYRO_RATEMAX 333
+
+# Full left rudder at zero throttle is a ground steering command.
+# Arming is available through Commander and the configured arm switch.
+param set-default MAN_ARM_GESTURE 0
+# Zero-collective steering authority measured on the 2 kg configuration.
+param set-default RSLS_GND_MAX 0.32
+
+# A wing accepts C0's arm request through Commander. Local safety and
+# termination checks remain active. Position and pilot input are local to C0.
+if param greater RSLS_BOARD_ID 0
+then
+	param set-default COM_ARM_WO_GPS 1
+	param set-default COM_RC_IN_MODE 4
+	param set-default COM_DISARM_PRFLT -1
+	param set-default COM_DISARM_LAND -1
+	param set-default EKF2_ATT_LOCK 7
+	param set-default EKF2_BARO_CTRL 0
+	param set-default EKF2_MAG_TYPE 5
+	param set-default SYS_HAS_MAG 0
+	param set-default SYS_HAS_BARO 0
+	param set-default SYS_HAS_NUM_ASPD 0
+else
+	param set-default EKF2_ATT_LOCK 3
+fi

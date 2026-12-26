@@ -1,0 +1,16 @@
+#!/bin/sh
+# [Chainwing Xin2] 仿真桥接｜复用 40099 公共机型参数，按板号匹配 Gazebo 仅中心板有空速计的布局。
+#
+# @name Chainwing RSLS (SITL)
+# @type Flying Wing
+# @class Plane
+#
+. ${R}etc/init.d/airframes/40099_chainwing_rsls
+
+# The Xin2 Gazebo plugin provides the 18-DOF plant and actuator model.
+
+if [ "$PX4_SIMULATOR" = "gz" ] && param greater RSLS_BOARD_ID 0
+then
+	# Only the virtual center carries an airspeed sensor.
+	param set SYS_HAS_NUM_ASPD 0
+fi

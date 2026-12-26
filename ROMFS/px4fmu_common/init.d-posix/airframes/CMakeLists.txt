@@ -118,3 +118,8 @@ px4_add_romfs_files(
 
 	# [22000, 22999] Reserve for custom models
 )
+
+# [Chainwing Xin2] 改动目的｜仅在编入 RSLS 时打包 40099 的仿真入口，避免缺少控制器的目标误选。
+if(CONFIG_MODULES_RSLS_DUALRATE_CTRL)
+	px4_add_romfs_files(40099_chainwing_rsls)
+endif()

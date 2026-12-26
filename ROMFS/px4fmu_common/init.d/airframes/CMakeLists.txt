@@ -174,3 +174,8 @@ if(CONFIG_MODULES_UUV_ATT_CONTROL)
 		60002_uuv_bluerov2_heavy
 	)
 endif()
+
+# [Chainwing Xin2] 改动目的｜随 RSLS 模块打包 40099 公共机型配置，使硬件和仿真共用默认值。
+if(CONFIG_MODULES_RSLS_DUALRATE_CTRL)
+	px4_add_romfs_files(40099_chainwing_rsls)
+endif()
