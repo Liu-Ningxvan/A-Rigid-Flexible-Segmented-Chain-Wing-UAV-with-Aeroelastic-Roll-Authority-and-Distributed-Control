@@ -98,19 +98,38 @@ PARAM_DEFINE_INT32(RSLS_CAL_TOL, 150);
  */
 PARAM_DEFINE_FLOAT(RSLS_CTRL_D_MAX, .22f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Optional ground-lock RC channel.
  *
+ * @min 0
+ * @max 18
  * @group RSLS
  */
 PARAM_DEFINE_INT32(RSLS_GND_LK_CH, 0);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
- * Software ground-lock command.
+ * Software ground-lock request. Refused in flight.
  *
+ * @min 0
+ * @max 1
  * @group RSLS
  */
 PARAM_DEFINE_INT32(RSLS_GND_LOCK, 0);
+
+// [Chainwing Xin2] 仅凭软件地面锁不能允许零油门起转；必须另有新鲜有效的 RC 高位。
+/**
+ * Permit zero-collective steering with the RC ground channel high.
+ *
+ * Requires valid ground state, armed peers and positive command cap.
+ * Changes apply only while disarmed.
+ *
+ * @min 0
+ * @max 1
+ * @group RSLS
+ */
+PARAM_DEFINE_INT32(RSLS_GND_PIVOT, 0);
 
 /**
  * Zero throttle ground turn duty limit.
@@ -154,23 +173,32 @@ PARAM_DEFINE_FLOAT(RSLS_GND_W_OUT, .45f);
  */
 PARAM_DEFINE_FLOAT(RSLS_GND_YAW_DZ, .18f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
- * Enable the C0 takeoff and landing gate.
+ * Gate C0 outer integrals only. Flight phases remain active.
  *
+ * @min 0
+ * @max 1
  * @group RSLS
  */
 PARAM_DEFINE_INT32(RSLS_INT_GATE_EN, 1);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Speed above which Airmode lift is disabled.
  *
+ * @min 9
+ * @max 35
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_LIFT_V_HI, 24.5f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Speed below which full Airmode lift is available.
  *
+ * @min 8
+ * @max 34
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_LIFT_V_LO, 15.f);
@@ -216,9 +244,12 @@ PARAM_DEFINE_FLOAT(RSLS_Q_SLOW_HZ, .65f);
  */
 PARAM_DEFINE_FLOAT(RSLS_THR_CMD_MAX, 1.f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
- * Maximum motor duty.
+ * Maximum motor duty. Zero inhibits motors only.
  *
+ * @min 0
+ * @max 1
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_THR_MAX, 1.f);
@@ -230,20 +261,24 @@ PARAM_DEFINE_FLOAT(RSLS_THR_MAX, 1.f);
  */
 PARAM_DEFINE_FLOAT(RSLS_TKF_BANK, 12.f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Xin2 staged takeoff integral release airspeed
  *
  * @unit m/s
- * @min 10
- * @max 40
  * @decimal 1
+ * @min 10
+ * @max 35
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_TO_ACT_MS, 14.8f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Ground detection speed threshold.
  *
+ * @min 1
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_TO_GND_MS, 13.5f);
@@ -270,16 +305,22 @@ PARAM_DEFINE_FLOAT(RSLS_TO_HOLD_MS, 10.f);
  */
 PARAM_DEFINE_FLOAT(RSLS_HOLD_PHI, 15.f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Duration of low speed before landing hold.
  *
+ * @min 0.05
+ * @max 3
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_TO_HOLD_S, .45f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Rotation speed threshold.
  *
+ * @min 5
+ * @max 35
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_TO_ROT_MS, 14.f);
@@ -300,20 +341,22 @@ PARAM_DEFINE_INT32(RSLS_USE_AIRSLT, 1);
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_C0_LIM, 8.0f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * C0 failsafe pitch return gain (deg/rad)
  *
  * @min 0
- * @max 30
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_C0_PITCH, 10.0f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * C0 failsafe roll return gain (deg/rad)
  *
  * @min 0
- * @max 30
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_C0_ROLL, 10.0f);
@@ -337,7 +380,7 @@ PARAM_DEFINE_INT32(RSLS_WD_EN, 1);
 PARAM_DEFINE_INT32(RSLS_WD_FADE_MS, 75);
 
 /**
- * Calibrated wing glide throttle. -1 selects the archived trim
+ * Wing glide duty. Negative selects 0.045 (bench validation pending).
  *
  * @min -1
  * @max 1
@@ -345,11 +388,12 @@ PARAM_DEFINE_INT32(RSLS_WD_FADE_MS, 75);
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_GLIDE, -1.0f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Time to hold wing throttle after loss before glide
  *
  * @min 0
- * @max 60
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_HOLD_S, 4.0f);
@@ -372,11 +416,12 @@ PARAM_DEFINE_INT32(RSLS_WD_PARTIAL, 1);
  */
 PARAM_DEFINE_INT32(RSLS_WD_REC_EN, 1);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Time with complete peer data before recovery
  *
- * @min 0.015
- * @max 30
+ * @min 0.1
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_REC_S, 3.0f);
@@ -426,20 +471,22 @@ PARAM_DEFINE_INT32(RSLS_WD_TRIP, 4);
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_W_LIM, 3.0f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Wing failsafe pitch return gain (deg/rad)
  *
  * @min 0
- * @max 30
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_W_PITCH, 4.0f);
 
+// [Chainwing Xin2] 元数据与运行边界对齐，联动下界在控制器中检查。
 /**
  * Wing failsafe roll return gain (deg/rad)
  *
  * @min 0
- * @max 30
+ * @max 20
  * @group RSLS
  */
 PARAM_DEFINE_FLOAT(RSLS_WD_W_ROLL, 0.0f);

@@ -28,14 +28,23 @@ struct DecoderGeometry {
     double lateralTrim{};
 };
 
+// [Chainwing Xin2] 一份解码器独占一份工作区，矩阵算子只写入明确分离的目的槽。
+using Mat3 = rsls::Array<Vec3, 3>;
+struct DecoderScratch {
+    rsls::Array<Vec3, 5> gravity{}, gyro{};
+    Mat3 r1{}, r2{}, rx{}, tmp{}, product{}, tr{}, jacobian{}, right{}, t2{};
+    Vec3 a{}, b{}, wp{}, wc{}, rate{}, observed{}, va{}, vb{}, tmpVec{}, twist{}, rhs{};
+};
+
 class YawFreeDecoder {
 public:
     bool update(const Boards &boards, const Vec3 &velocity, PhysicalState &out, double &weight,
                 const DecoderGeometry *geometry = nullptr) noexcept;
-    void reset() noexcept { *this = {}; }
+    void reset() noexcept { position_ = {}; rate_ = {}; initialized_ = false; }
 
 private:
     rsls::Array<Vec3, 4> position_{}, rate_{};
+    DecoderScratch work_{};
     bool initialized_{};
 };
 

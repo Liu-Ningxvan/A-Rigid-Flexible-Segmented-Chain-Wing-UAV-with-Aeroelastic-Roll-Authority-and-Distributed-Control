@@ -279,23 +279,22 @@ public:
 		if (now - _first >= SampleTime && _count >= MinimumSamples) {
 			const double minimumResultant = 1e-6 * _count;
 
-			if (_sine * _sine + _cosine * _cosine <= minimumResultant * minimumResultant) {
-				return reject(Failure::OutOfRange);
-			}
-
-			const Angles candidate{static_cast<float>(_roll / _count), static_cast<float>(_pitch / _count),
-					       static_cast<float>(std::atan2(_sine, _cosine))};
+			// [Chainwing Xin2] 圆均值仅供诊断，近零合向量标记为未知，不能否决滚俯校零。
+			_yawMean = _sine * _sine + _cosine * _cosine <= minimumResultant * minimumResultant ?
+				   NAN : static_cast<float>(std::atan2(_sine, _cosine));
+			const Angles candidate{static_cast<float>(_roll / _count), static_cast<float>(_pitch / _count), 0.f};
 
 			if (!validOffsets(candidate)) { return reject(Failure::OutOfRange); }
 
 			_offsets = {clampValue(candidate.roll, -TiltLimit, TiltLimit),
-				    clampValue(candidate.pitch, -TiltLimit, TiltLimit), candidate.yaw};
+				    clampValue(candidate.pitch, -TiltLimit, TiltLimit), 0.f};
 			_state = SampleState::Ready;
 		}
 
 		return _state;
 	}
 
+	float yawMean() const noexcept { return _yawMean; }
 	Angles offsets() const noexcept { return _offsets; }
 	SampleState state() const noexcept { return _state; }
 	std::uint8_t sequence() const noexcept { return _sequence; }
@@ -316,6 +315,7 @@ private:
 	double _pitch{};
 	double _sine{};
 	double _cosine{};
+	float _yawMean{NAN};
 	unsigned _count{};
 	Angles _offsets{};
 	std::uint8_t _sequence{};

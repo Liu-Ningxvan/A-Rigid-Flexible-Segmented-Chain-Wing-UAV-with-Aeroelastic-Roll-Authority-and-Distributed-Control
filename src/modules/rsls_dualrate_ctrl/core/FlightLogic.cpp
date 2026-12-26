@@ -141,6 +141,8 @@ MotorResult MotorMixer::step(const MotorDemand &in, const FlightTuning &cfg) noe
     if (!in.armed) { reset(); return result; }
     const float c = rsls::clampValue(sane(in.collective), 0.f, 1.f);
     if (in.ground) {
+        // [Chainwing Xin2] 立即清残余转向和前摆状态，防止零油门误起转。
+        if (c == 0.f && !in.pivotAllowed) { reset(); return result; }
         const float yaw = rsls::clampValue(sane(in.yaw), -1.f, 1.f);
         const float target = copySign(rsls::maxValue(0.f, std::fabs(yaw)-cfg.groundDeadzone) /
                                           (1.f-cfg.groundDeadzone), yaw);
@@ -235,7 +237,8 @@ void OuterPI::update(const profiles::NewProfile &p, const rsls::Array<float, 2> 
     eta[1] = rsls::clampValue(eta[1] + step*(p.pitchKi*error[1] - p.pitchKaw*gap[1]), -p.pitchEtaMax, p.pitchEtaMax);
 }
 
-Feedforward trimFeedforward(const profiles::NewProfile &p, float q, float bank) noexcept
+// [Chainwing Xin2] 主循环直接写实例前馈槽，数值对拍接口沿用原签名。
+static void fillTrim(const profiles::NewProfile &p, float q, float bank, Feedforward &ff) noexcept
 {
     const float load = rsls::clampValue(1.f / rsls::maxValue(std::cos(bank), .5f), .7f, 1.6f);
     const float kappa = load / rsls::maxValue(15.f, q);
@@ -244,7 +247,6 @@ Feedforward trimFeedforward(const profiles::NewProfile &p, float q, float bank) 
         for (unsigned i = 0; i < values.size(); ++i) { values[i] = select(p.feedforward[i]); }
         return interp(p, kappa, values);
     };
-    Feedforward ff{};
     ff.alpha = eval([](const auto &k) { return k.alpha; });
     ff.w = eval([](const auto &k) { return k.w; });
     for (unsigned i = 0; i < 4; ++i) {
@@ -254,6 +256,12 @@ Feedforward trimFeedforward(const profiles::NewProfile &p, float q, float bank) 
     for (unsigned i = 0; i < ff.actuators.size(); ++i) {
         ff.actuators[i] = eval([i](const auto &k) { return k.actuators[i]; });
     }
+}
+
+Feedforward trimFeedforward(const profiles::NewProfile &p, float q, float bank) noexcept
+{
+    Feedforward ff{};
+    fillTrim(p, q, bank, ff);
     return ff;
 }
 
@@ -289,11 +297,13 @@ void NewSls::reset() noexcept
     decoder_.reset();
 }
 
-profiles::NewObservation NewSls::observe(const xin1::Input &in, const AirData &air, const OuterPI &outer,
-        const xin1::Result &r, const Feedforward &ff) const noexcept
+// [Chainwing Xin2] 解码状态副本和观测向量复用实例内存，禁止修改诊断原始值。
+void NewSls::observe(const xin1::Input &in, const AirData &air, const OuterPI &outer,
+        const xin1::Result &r, const Feedforward &ff) noexcept
 {
     const auto &profile = profiles::RearWing;
-    auto state = r.decoded;
+    auto &state = work_.state;
+    state = r.decoded;
     state[0] -= in.rollReference + outer.eta[0];
     state[1] -= in.pitchReference + outer.eta[1];
     state[4] -= ff.w;
@@ -306,12 +316,11 @@ profiles::NewObservation NewSls::observe(const xin1::Input &in, const AirData &a
         state[8+3*j] -= ff.x[j];
         state[9+3*j] -= ff.y[j];
     }
-    profiles::NewObservation observed{};
+    auto &observed = work_.observation;
     for (unsigned i=0; i<profile.observationIndex.size(); ++i) {
         observed[i] = float(state[profile.observationIndex[i]]);
     }
     observed.back() = air.fyNorm;
-    return observed;
 }
 
 void NewSls::holdTarget(const profiles::PortValues &target, const Feedforward &ff, float scale, unsigned board) noexcept
@@ -372,12 +381,15 @@ bool NewSls::update(const xin1::Input &in, bool slow, const AirData &air, const 
                     OuterPI &outer, xin1::Result &r) noexcept
 {
     const auto &profile = profiles::RearWing;
-    if (cfg.mode != profiles::Architecture::Central || !profile.valid(cfg.mode) || !validControlInputs(in, air) ||
+    if (cfg.mode != profiles::Architecture::Central || !centralOk_ || !validControlInputs(in, air) ||
         !decoder_.update(in.boards, in.velocityFrd, r.decoded, r.decoderWeight, profile.geometry)) { return false; }
-    const auto ff = trimFeedforward(profile, air.qSlow, in.rollReference);
+    // [Chainwing Xin2] 仅动态量在热路径重算。
+    auto &ff = work_.ff;
+    fillTrim(profile, air.qSlow, in.rollReference, ff);
     if (slow) {
         outer.update(profile, {float(in.rollReference-r.decoded[0]), float(in.pitchReference-r.decoded[1])}, gap_, in.holdEta);
-        holdTarget(centralized(profile, observe(in, air, outer, r, ff), ff), ff, air.qScale, profiles::BoardCount);
+        observe(in, air, outer, r, ff);
+        holdTarget(centralized(profile, work_.observation, ff), ff, air.qScale, profiles::BoardCount);
     }
     r.eta = {outer.eta[0], outer.eta[1]};
     actuators(in, air.qScale, profiles::BoardCount, ff, r);
@@ -396,16 +408,19 @@ bool NewSls::updateDistributed(const xin1::Input &in, bool slow, const AirData &
     if (slow && mask == 31) {
         for (float v : previous) { if (!std::isfinite(v)) { return false; } }
     }
-    if (!profile.valid(profiles::Architecture::Distributed) ||
+    if (!distributedOk_ ||
         !decoder_.update(in.boards, in.velocityFrd, r.decoded, r.decoderWeight, profile.geometry)) { return false; }
-    const auto ff = trimFeedforward(profile, air.qSlow, in.rollReference);
+    // [Chainwing Xin2] 仅动态量在热路径重算。
+    auto &ff = work_.ff;
+    fillTrim(profile, air.qSlow, in.rollReference, ff);
     if (slow) {
         if (board == 0) {
             outer.update(profile, {float(in.rollReference-r.decoded[0]), float(in.pitchReference-r.decoded[1])}, gap_, in.holdEta, profiles::slowStep(profiles::Architecture::Distributed));
         }
         if (mask == 31) { pushCohort(uint16_t(slot-1), previous, mask); }
         else { haveSequence_ = false; available_ = 0; }
-        auto observed = observe(in, air, outer, r, ff);
+        observe(in, air, outer, r, ff);
+        auto &observed = work_.observation;
         for (unsigned i=0; i<profiles::StateCount[board]; ++i) {
             const unsigned col = profiles::observationColumn(board,i);
             local[i] = observed[col] /= profile.stateScale[col];
@@ -433,7 +448,7 @@ profiles::PortValues NewSls::centralized(const profiles::NewProfile &p,
         const profiles::NewObservation &observation, const Feedforward &ff) noexcept
 {
     constexpr unsigned n = profiles::NewStates, m = profiles::ActuatorCount;
-    profiles::NewObservation innovation{};
+    auto &innovation = work_.innovation;
     for (unsigned i=0; i<n; ++i) {
         double residual = observation[i] / p.stateScale[i];
         for (unsigned lag=1; lag<p.stateTaps && lag<=available_; ++lag) {

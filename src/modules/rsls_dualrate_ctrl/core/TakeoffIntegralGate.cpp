@@ -60,7 +60,7 @@ bool TakeoffIntegralGate::qualified(const Input &input, bool ready, bool continu
 
 bool TakeoffIntegralGate::groundOutput(const Input &input, bool armed) const noexcept
 {
-	// The RC/software lock has priority in every phase, independently of attitude.
+	// [Chainwing Xin2] 上层已按飞行阶段过滤软件请求，独立遥控硬否决在权限表处理。
 	return input.groundLock || phase() == TakeoffPhase::GroundRoll || !armed ||
 	       (phase() == TakeoffPhase::Hold && input.landed && relativeAltitude() < .3f &&
 		input.pitotValid && input.airspeed < _parameters.groundAirspeed);

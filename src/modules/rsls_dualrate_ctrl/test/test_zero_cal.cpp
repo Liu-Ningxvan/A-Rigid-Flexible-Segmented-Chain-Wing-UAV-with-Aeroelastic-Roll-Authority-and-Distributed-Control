@@ -240,11 +240,13 @@ void sampleOffsets()
 	const auto offsets = sampler.offsets();
 	nearDegrees(offsets.roll, 3.75f, "roll difference cancels common slope");
 	nearDegrees(offsets.pitch, -4.125f, "pitch difference cancels common slope");
-	nearDegrees(std::fabs(offsets.yaw), 180.f, "yaw circular mean is near 180 degrees");
+	// [Chainwing Xin2] 跨分支均值保留用于排查，应用和持久化偏航始终为零。
+	nearDegrees(offsets.yaw, 0.f, "yaw cannot be staged");
+	nearDegrees(std::fabs(sampler.yawMean()), 180.f, "yaw circular mean is near 180 degrees");
 	const auto corrected = offsetCorrected({rad(5.75f), rad(-6.125f), rad(-155.f)}, offsets);
 	nearDegrees(corrected.roll, 2.f, "roll returns to the center attitude");
 	nearDegrees(corrected.pitch, -2.f, "pitch returns to the center attitude");
-	nearDegrees(corrected.yaw, 25.f, "yaw returns to the center attitude across the branch cut");
+	nearDegrees(corrected.yaw, -155.f, "no yaw correction");
 	sampler.begin(255);
 	require(sampler.state() == SampleState::Ready && sampler.offsets().yaw == offsets.yaw,
 		"a repeated sampling command must keep ready data staged");
@@ -254,6 +256,13 @@ void sampleOffsets()
 	nearDegrees(sampler.offsets().roll, 15.f, "roll limit stays within the mechanical bound");
 	nearDegrees(sampler.offsets().pitch, -15.f, "pitch limit stays within the mechanical bound");
 
+	// [Chainwing Xin2] 100 个相差 180 度的交替样本，圆均值无定义也应允许合格滚俯。
+	sampler.begin(7);
+	for (unsigned k=0; k<100; ++k) {
+		sampler.sample(100 + (1000000ULL*k)/99, {rad(1.f),rad(-2.f), k%2 ? rad(180.f) : 0.f}, {});
+	}
+	require(sampler.state() == SampleState::Ready && !std::isfinite(sampler.yawMean()) &&
+		sampler.offsets().yaw == 0.f, "ambiguous yaw must not veto tilt");
 	sampler.begin(1);
 	require(feed(sampler, 15.01f, 0.f) == SampleState::Failed && sampler.failure() == Failure::OutOfRange,
 		"out-of-range tilt must never become staged");

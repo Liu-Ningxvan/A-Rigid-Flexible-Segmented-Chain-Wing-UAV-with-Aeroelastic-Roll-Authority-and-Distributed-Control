@@ -106,10 +106,11 @@ struct Snapshot {
     uint32_t duplicates{};
 };
 
+// [Chainwing Xin2] 在现有 CRC 覆盖字节内分开地面动力就绪与总许可，不占用解锁位。
 enum Flag : uint8_t {
-    Armed = 1, Ground = 2, Controlled = 4, SolutionValid = 8, GroundLock = 16
+    Armed = 1, Ground = 2, Controlled = 4, SolutionValid = 8, GroundLock = 16, MotorPermit = 32
 };
-enum Health : uint8_t { SensorValid = 1, LowVoltage = 2 };
+enum Health : uint8_t { SensorValid = 1, LowVoltage = 2, MotorReady = 4 };
 
 inline void references(Batch &batch, const Reference &r) noexcept
 {
@@ -237,10 +238,5 @@ private:
     uint64_t previous_{};
     int32_t origin_{}, period_{15000};
 };
-
-inline unsigned txLanes(int mode, unsigned failLane, bool auxiliary) noexcept
-{
-    return auxiliary ? 2u : (mode == 0 ? 3u : 1u << failLane);
-}
 
 } // namespace rsls::can::span

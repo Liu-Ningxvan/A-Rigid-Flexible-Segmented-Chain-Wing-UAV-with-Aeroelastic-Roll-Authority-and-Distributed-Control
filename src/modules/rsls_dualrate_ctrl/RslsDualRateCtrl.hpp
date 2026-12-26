@@ -4,6 +4,7 @@
 #include "can/DualCanTransport.hpp"
 #include "can/PeerLinkMonitor.hpp"
 #include "core/rsls_core.hpp"
+#include "core/ControlGuard.hpp"
 #include "core/AirBaroVelocity.hpp"
 #include "core/Xin1Control.hpp"
 #include "core/ZeroCalWire.hpp"
@@ -90,7 +91,9 @@ private:
     void announceZeroCal(uint64_t now);
     void publishZeroCal(uint64_t sample, uint64_t now);
     bool hardLock() const;
-    bool armedOutput() const;
+    // [Chainwing Xin2] 每拍只计算一次输出权限。
+    void updateAuthority(uint64_t now);
+    void published(bool both, bool live);
     bool laneLost(unsigned lane, uint64_t now) const;
 
 	struct ZeroCal {
@@ -129,6 +132,18 @@ private:
     rsls::TakeoffIntegralGate::Input _takeoffInputs{};
     rsls::MotorMixer _motorMixer{};
     rsls::GroundYawHistory _groundYawHistory{};
+    // [Chainwing Xin2] 单个工作队列串行复用，不与 CAN I/O 线程或其他实例共享。
+    struct ControlScratch {
+        rsls::xin1::Input input{};
+        rsls::profiles::NewObservation previous{};
+        rsls::Array<float,7> local{};
+        rsls::MotorDemand demand{};
+        rsls::AirData air{};
+        rsls::Sensor sensor{};
+        vehicle_angular_velocity_s angular{};
+        rsls::can::Message message{};
+        rsls::can::Batch frames{};
+    } _work{};
     rsls::NewSls _newSls{};
     rsls::OuterPI _outerPI{};
     rsls::can::span::Observation _localInnovation{};
@@ -148,21 +163,29 @@ private:
     bool _haveSpanWing{};
     rsls::can::DoubleMailbox<rsls::can::Snapshot> _receive{};
     rsls::can::SpscRing<rsls::can::FdBatch, 4> _transmit{};
+    // [Chainwing Xin2] 舵基值与推力各自记时。健康位只在 I/O 与控制队列之间按原子传递。
+    rsls::ControlAuthority _authority{};
+    rsls::CommandAge _age{};
+    rsls::GlideBlend _glide{};
+    rsls::Array<rsls::can::LaneSelector, rsls::can::BoardCount> _laneSelector{};
+    px4::atomic<unsigned> _published{0}, _denied{0}, _timeouts{0};
+    px4::atomic<bool> _publishFault{false}, _batteryValid{false};
+    bool _pivotEnabled{}, _pivotAllowed{}, _integralGateEnabled{true}, _resumeHold{}, _masterPower{};
     rsls::xin1::Actuators _group{};
     rsls::xin1::Result _result{};
     rsls::MotorResult _motorResult{};
-    rsls::Vec<2> _lastServo{}, _lastDemand{}, _glideAnchor{};
+    rsls::Vec<2> _lastServo{}, _lastDemand{};
     rsls::Vec<2> _lastMotor{};
     rsls::Vec<3> _localFast{};
     px4::atomic<bool> _ioRunning{false}, _ioStop{false}, _ioReady{false};
     px4::atomic<unsigned> _rxDrops{0}, _txDrops{0}, _ticks{0};
-    uint64_t _masterTime{}, _lastFastSample{}, _lastArmRequest{}, _groupTime{};
+    uint64_t _masterTime{}, _lastFastSample{}, _lastArmRequest{};
     uint8_t _seq{}, _lastWingSeq{}, _velocityObservationMask{}, _phase{};
     uint16_t _satMask{};
     uint64_t _lastBatteryWarning{};
     bool _haveWingSeq{}, _masterArmed{}, _seenMasterDisarmed{}, _localInhibit{}, _freshMaster{};
     bool _gyroRegistered{}, _validSensor{}, _ground{}, _groundLock{}, _inFlight{}, _controllerActive{}, _airSlotValid{};
-    bool _gliding{}, _softwareGroundLock{};
+    bool _softwareGroundLock{};
     float _throttleMaximum{1.f}, _motorMaximum{1.f};
     int32_t _groundChannel{};
     float _collective{}, _yawStick{}, _batteryFiltered{NAN}, _busCurrent{NAN};
@@ -195,6 +218,8 @@ private:
     uORB::Subscription _attitudeSub{ORB_ID(vehicle_attitude)};
     uORB::Subscription _airDataSub{ORB_ID(vehicle_air_data)};
     uORB::Subscription _landSub{ORB_ID(vehicle_land_detected)};
+    // [Chainwing Xin2] copy 也会推进订阅代数。快环地面开关不能吃掉慢环校零的 update。
+    uORB::Subscription _groundRcSub{ORB_ID(input_rc)};
     uORB::Subscription _inputRcSub{ORB_ID(input_rc)};
     uORB::Subscription _calArmedSub{ORB_ID(actuator_armed)};
     uORB::Subscription _stickSub{ORB_ID(manual_control_setpoint)};

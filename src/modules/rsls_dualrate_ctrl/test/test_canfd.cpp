@@ -24,9 +24,10 @@ static FdBatch packet(unsigned b, uint16_t n, bool innovation, bool power, std::
     m.reference.measuredHeading=.77f; m.reference.airspeed=16.f;
     Batch q{};
     if (b) {
-        sp::observations(q,b,n,{.01f,-.03f,.98f},{.1f,.2f,.3f},3,1);
+        // [Chainwing Xin2] 新的动力就绪和总许可位必须穿过完整编解码与逐位损坏检测。
+        sp::observations(q,b,n,{.01f,-.03f,.98f},{.1f,.2f,.3f},3,sp::SensorValid | sp::MotorReady);
     } else {
-        sp::Reference r{}; r.sequence=n; r.flags=13; r.calibration=7;
+        sp::Reference r{}; r.sequence=n; r.flags=13 | sp::MotorPermit; r.calibration=7;
         r.roll=.35f; r.pitch=-.12f; r.q=.82f; r.rates={-.1f,.2f,-.3f};
         sp::references(q,r);
         for (unsigned i=1;i<5;++i) { q.frames[q.count++]=sp::command(i,n,float(-int(i)),2.f,.31f,.008f); }

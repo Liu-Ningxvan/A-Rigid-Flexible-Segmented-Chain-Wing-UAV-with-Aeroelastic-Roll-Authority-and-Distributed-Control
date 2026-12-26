@@ -34,7 +34,8 @@ struct Trial {
         in.throttle = .5f;
         in.airspeed = 13.999f;
         tick();
-        CHECK(gate.phase() == Phase::GroundRoll);
+        // [Chainwing Xin2] 低速滑跑允许软件请求，Active 即使低速也拒绝。
+        CHECK(gate.phase() == Phase::GroundRoll && gate.softwareLockAllowed(in));
         in.altitude = 103.f;
         in.airspeed = 14.f;
         tick();
@@ -44,6 +45,7 @@ struct Trial {
         in.airspeed = 14.8f;
         transition(300000, Phase::RotateClimb, Phase::Active);
         in.airspeed = 9.99f;
+        CHECK(!gate.softwareLockAllowed(in));
         in.throttle = .05f;
         in.centerRollRad = radians(15.f);
     }
@@ -73,6 +75,8 @@ struct Trial {
     void land()
     {
         transition(450000, Phase::Active, Phase::Hold);
+        // [Chainwing Xin2] 关闭积分冻结不改变着陆阶段与复飞首拍。
+        CHECK(gate.holdIntegral(true,false) && !gate.holdIntegral(false,false) && gate.phase()==Phase::Hold);
         CHECK(gate.landingReason() == (Gate::LowThrottle | Gate::LowAirspeed));
     }
 
@@ -84,6 +88,8 @@ struct Trial {
         CHECK(actual >= 250000 && actual < 250000 + dt);
         CHECK(!gate.landingReason() && gate.lastResumeTimestamp() == in.now);
         CHECK(gate.takeSlowState() == Gate::State::LandingHold);
+        CHECK(gate.holdIntegral(true,true) && !gate.holdIntegral(false,true) && gate.phase()==Phase::Active);
+        CHECK(!gate.holdIntegral(true,false));
         CHECK(gate.takeSlowState() == Gate::State::AirborneActive);
     }
 };

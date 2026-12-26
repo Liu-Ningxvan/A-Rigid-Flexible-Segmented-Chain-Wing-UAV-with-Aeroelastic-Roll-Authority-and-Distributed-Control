@@ -93,8 +93,8 @@ struct WatchdogParams {
 	Real wingPitch{4};
 	Real wingLimit{3};
 	Real throttleHoldSeconds{4};
-	// Negative selects each wing motor's archived nominal trim as the bench default.
-	Real glideThrottle{-1};
+	// [Chainwing Xin2] 参数负值在加载时解析为 0.045，未经过带桨实测。
+	Real glideThrottle{Real(.045)};
 	std::uint32_t periodUs{15000};
 };
 

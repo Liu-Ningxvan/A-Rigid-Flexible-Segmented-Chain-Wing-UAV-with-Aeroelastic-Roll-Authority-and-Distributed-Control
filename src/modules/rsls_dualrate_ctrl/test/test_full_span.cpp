@@ -1,5 +1,5 @@
 // [Chainwing Xin2] 主机测试｜检查全翼展 CAN 帧及载荷的一致性，验证收发两端的协议约定。
-#include "can/FullSpanCan.hpp"
+#include "can/DualCanTransport.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -83,8 +83,11 @@ int main()
 {
     reference();
     cohort();
-    require(s::txLanes(0,0,false)==3 && s::txLanes(0,0,true)==2 &&
-            s::txLanes(1,0,false)==1 && s::txLanes(1,1,false)==2);
+    // [Chainwing Xin2] 使用投产路由，随批次携带电源时不应强制第二路。
+    FdFrame packet{};
+    packet.id = fd::HasPower;
+    require(DualCanTransport::routes(packet,0,0)==3 && DualCanTransport::routes(packet,0,1)==3 &&
+            DualCanTransport::routes(packet,1,0)==1 && DualCanTransport::routes(packet,1,1)==2);
     s::SlotClock clock;
     clock.align(30000,2);
     require(clock.locked() && clock.phase(36000)==0 && clock.phase(39000)==1);

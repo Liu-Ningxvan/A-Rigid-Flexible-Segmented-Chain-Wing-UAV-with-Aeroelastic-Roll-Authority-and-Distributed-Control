@@ -35,15 +35,31 @@ template<typename T> T parameter(const char *name, T fallback)
     return id != PARAM_INVALID && param_get(id, &value) == PX4_OK ? value : fallback;
 }
 
+// [Chainwing Xin2] 同时报告请求值与实际值；回退默认值也必须尊重参数间的下界。
+void warnSetting(const char *name, float requested, float used)
+{
+    PX4_WARN("%s requested=%.6g effective=%.6g", name, double(requested), double(used));
+}
+
 float setting(const char *name, float value, float low, float high)
 {
-    const float x = parameter(name, value);
-    return std::isfinite(x) ? clampValue(x, low, high) : value;
+    return rsls::bounded(name, parameter(name, value), value, low, high, warnSetting);
+}
+
+int32_t integerSetting(const char *name, int32_t value, int32_t low, int32_t high)
+{
+    const auto x = parameter(name, value);
+    const auto effective = clampValue(x, low, high);
+    if (x != effective) { PX4_WARN("%s requested=%ld effective=%ld", name, long(x), long(effective)); }
+    return effective;
 }
 
 bool flag(const char *name, bool fallback)
 {
-    return parameter<int32_t>(name, fallback ? 1 : 0) != 0;
+    const int32_t raw = parameter<int32_t>(name, fallback ? 1 : 0);
+    if (raw == 0 || raw == 1) { return raw == 1; }
+    PX4_WARN("%s requested=%ld effective=%d", name, long(raw), int(fallback));
+    return fallback;
 }
 
 float stick(float value)
@@ -86,7 +102,8 @@ float servoNorm(float degrees) { return clampValue(degrees/20.f, -1.f, 1.f); }
 } // namespace
 
 RslsDualRateCtrl::RslsDualRateCtrl(unsigned board)
-    : ScheduledWorkItem(MODULE_NAME, px4::wq_configurations::rate_ctrl), _board(board)
+    // [Chainwing Xin2] 与 VehicleAngularVelocity 同优先级，使用独立栈。
+    : ScheduledWorkItem(MODULE_NAME, px4::wq_configurations::rsls_ctrl), _board(board)
 {
     _zeroCal.storage = &rsls::ZeroCalStorage::instance();
     parameters();
@@ -100,7 +117,7 @@ void RslsDualRateCtrl::parameters()
     if (selected.fallback) {
         PX4_WARN("RSLS_ARCH_MODE=%ld invalid (expected 1 or 2), using MODE 2", long(rawMode));
     }
-    const auto mode = fp::RearWing.valid(selected.mode) ? selected.mode : fp::DefaultArchitecture;
+    const auto mode = _newSls.valid(selected.mode) ? selected.mode : fp::DefaultArchitecture;
     if (mode != selected.mode) { PX4_WARN("RSLS profile unavailable, using MODE 2"); }
     if (_tuning.mode != mode) {
         // Only called at startup or disarmed. Never mix the two FIR histories
@@ -114,6 +131,7 @@ void RslsDualRateCtrl::parameters()
         _simSlots = {};
 #endif
         _controllerActive = false;
+        _age = {};
         _inFlight = false;
         _tuning.mode = mode;
     }
@@ -127,7 +145,7 @@ void RslsDualRateCtrl::parameters()
     _tuning.idle = setting("RSLS_AIR_IDLE", .08f, 0.f, .35f);
     _tuning.lift = setting("RSLS_AIR_LIFT", .22f, 0.f, .5f);
     _tuning.liftLowSpeed = setting("RSLS_LIFT_V_LO", 15.f, 8.f, 34.f);
-    _tuning.liftHighSpeed = setting("RSLS_LIFT_V_HI", 24.5f, _tuning.liftLowSpeed+1.f, 45.f);
+    _tuning.liftHighSpeed = setting("RSLS_LIFT_V_HI", 24.5f, _tuning.liftLowSpeed+1.f, 35.f);
     _tuning.groundMax = setting("RSLS_GND_MAX", .24f, 0.f, .5f);
     _tuning.groundDeadzone = setting("RSLS_GND_YAW_DZ", .18f, 0.f, .9f);
     _tuning.groundOuterDamping = setting("RSLS_GND_O_DAMP", 0.f, 0.f, 1.f);
@@ -139,23 +157,27 @@ void RslsDualRateCtrl::parameters()
     _tuning.airSlot = flag("RSLS_USE_AIRSLT", true);
     _tuning.voltageCompensation = flag("RSLS_BAT_COMP_EN", true);
     _tuning.sharedVoltage = flag("RSLS_BAT_C_MODE", false);
-    _groundChannel = clampValue<int32_t>(parameter<int32_t>("RSLS_GND_LK_CH", 0), 0, 18);
+    _groundChannel = integerSetting("RSLS_GND_LK_CH", 0, 0, 18);
     _airFilter.reset(_tuning.nominal);
     _throttleMaximum = setting("RSLS_THR_CMD_MAX", 1.f, 0.f, 1.f);
-    _motorMaximum = setting("RSLS_THR_MAX", 1.f, 0.f, 1.f);
+    // [Chainwing Xin2] 已存非有限限幅不得静默回到满量程。参数未注册同样禁止动力。
+    _motorMaximum = rsls::bounded("RSLS_THR_MAX", parameter("RSLS_THR_MAX", float(NAN)),
+                                  0.f, 0.f, 1.f, warnSetting);
     _softwareGroundLock = flag("RSLS_GND_LOCK", false);
-    _canMode.store(parameter<int32_t>("RSLS_CAN_MODE", 0) == 1 ? 1u : 0u);
+    _pivotEnabled = flag("RSLS_GND_PIVOT", false);
+    _laneSelector = {};
+    _canMode.store(flag("RSLS_CAN_MODE", false) ? 1u : 0u);
     _txLane.store(0);
 
     rsls::WatchdogParams w{};
     w.periodUs = fp::slowUs(_tuning.mode);
     w.enabled = flag("RSLS_WD_EN", true);
     w.partial = flag("RSLS_WD_PARTIAL", true);
-    w.trip = static_cast<uint32_t>(clampValue<int32_t>(parameter<int32_t>("RSLS_WD_TRIP", 4), 1, 60));
-    w.fadeMs = parameter<int32_t>("RSLS_WD_FADE_MS", 75);
+    w.trip = static_cast<uint32_t>(integerSetting("RSLS_WD_TRIP", 4, 1, 60));
+    w.fadeMs = integerSetting("RSLS_WD_FADE_MS", 75, 15, 1000);
     w.recoveryEnabled = flag("RSLS_WD_REC_EN", true);
     w.recoverySeconds = setting("RSLS_WD_REC_S", 3.f, .1f, 20.f);
-    w.recoveryFadeMs = parameter<int32_t>("RSLS_WD_RFADE_MS", 225);
+    w.recoveryFadeMs = integerSetting("RSLS_WD_RFADE_MS", 225, 15, 3000);
     w.sasC0 = setting("RSLS_WD_SAS_C0", 1.5f, 0.f, 3.f);
     w.sasWing = setting("RSLS_WD_SAS_W", 1.5f, 0.f, 3.f);
     w.c0Roll = setting("RSLS_WD_C0_ROLL", 10.f, 0.f, 20.f);
@@ -165,14 +187,22 @@ void RslsDualRateCtrl::parameters()
     w.wingPitch = setting("RSLS_WD_W_PITCH", 4.f, 0.f, 20.f);
     w.wingLimit = setting("RSLS_WD_W_LIM", 3.f, 0.f, 20.f);
     w.throttleHoldSeconds = setting("RSLS_WD_HOLD_S", 4.f, 0.f, 20.f);
-    w.glideThrottle = setting("RSLS_WD_GLIDE", .045f, 0.f, 1.f);
+    // [Chainwing Xin2] 负值是哨兵；先保留哨兵，再解析为已定义的占空比。
+    const float glide = parameter("RSLS_WD_GLIDE", -1.f);
+    w.glideThrottle = rsls::glideTarget(glide);
+    if (!std::isfinite(glide) || glide < -1.f || glide > 1.f) {
+        warnSetting("RSLS_WD_GLIDE", glide, w.glideThrottle);
+    }
     _watchdog = rsls::WatchdogV3b(w);
 
     rsls::TakeoffIntegralGate::Parameters gate{};
-    gate.enabled = _board == 0 && flag("RSLS_INT_GATE_EN", true);
+    // [Chainwing Xin2] C0 永远跟踪起降阶段，积分许可不能改变地面混控。
+    _integralGateEnabled = flag("RSLS_INT_GATE_EN", true);
+    _resumeHold = false;
+    gate.enabled = _board == 0;
     gate.staged = gate.enabled;
     gate.rotateAirspeed = setting("RSLS_TO_ROT_MS", 14.f, 5.f, 35.f);
-    gate.takeoffAirspeed = setting("RSLS_TO_ACT_MS", 14.8f, gate.rotateAirspeed, 40.f);
+    gate.takeoffAirspeed = setting("RSLS_TO_ACT_MS", 14.8f, rsls::maxValue(10.f, gate.rotateAirspeed), 35.f);
     gate.altitude = 3.f;
     gate.holdSeconds = .30f;
     gate.landingAirspeed = setting("RSLS_TO_HOLD_MS", 10.f, 5.f, 25.f);
@@ -293,8 +323,29 @@ void RslsDualRateCtrl::ioLoop()
         publishSnapshot();
     };
 
-	while (!_ioStop.load()) {
-		flushTransmit();
+    // [Chainwing Xin2] I/O 线程独立监督双话题发布；控制队列停摆时请求无效输出并锁存。
+    // 独立发布句柄不共享写对象。I/O 本身停摆或驱动失效仍需硬件看门狗和 ESC 超时。
+    rsls::PublicationMonitor monitor{};
+    uORB::Publication<actuator_motors_s> stopMotor{ORB_ID(actuator_motors)};
+    uORB::Publication<actuator_servos_s> stopServo{ORB_ID(actuator_servos)};
+    uint64_t lastStop{};
+    while (!_ioStop.load()) {
+        const auto now = hrt_absolute_time();
+        const auto beat = _published.load();
+        if (monitor.expired(beat, now, GyroTimeout) && (beat & 1u) && now-lastStop >= 3000u &&
+            _published.load() == beat) {
+            if (!_publishFault.load()) { _timeouts.fetch_add(1); }
+            _publishFault.store(true);
+            actuator_motors_s motors{};
+            actuator_servos_s servos{};
+            motors.timestamp = servos.timestamp = now;
+            rsls::fillValues(motors.control, float(NAN));
+            rsls::fillValues(servos.control, float(NAN));
+            stopMotor.publish(motors);
+            stopServo.publish(servos);
+            lastStop = now;
+        }
+        flushTransmit();
 #if defined(__linux__)
 		pollfd fds[3]{};
 		fds[2].fd = _txWake.descriptor();
@@ -406,14 +457,19 @@ void RslsDualRateCtrl::updateTakeoffIntegral(uint64_t now)
     bool auxiliary = false;
     if (_groundChannel) {
         input_rc_s rc{};
-        auxiliary = _inputRcSub.copy(&rc) && net::fresh(now, rc.timestamp_last_signal, StickTimeout) &&
+        auxiliary = _groundRcSub.copy(&rc) && net::fresh(now, rc.timestamp_last_signal, StickTimeout) &&
             !rc.rc_failsafe && !rc.rc_lost && _groundChannel <= rc.channel_count &&
             rc.values[_groundChannel-1] > 1750;
     }
-    _groundLock = auxiliary || _softwareGroundLock;
+    // [Chainwing Xin2] 物理通道与软件请求分开；Active 不接受软件回地面。
+    _groundLock = auxiliary || (_softwareGroundLock && _takeoffIntegral.softwareLockAllowed(in));
     in.groundLock = _groundLock;
     _takeoffIntegral.update(in);
+    if (!auxiliary && !_takeoffIntegral.softwareLockAllowed(in)) { in.groundLock = _groundLock = false; }
     _ground = _takeoffIntegral.groundOutput(in, _armed.armed);
+    _pivotAllowed = _pivotEnabled && _groundChannel != _zeroCal.channel && auxiliary && in.throttleValid &&
+        _throttleMaximum > 0.f &&
+        in.landedValid && in.landed && _takeoffIntegral.phase() == rsls::TakeoffPhase::GroundRoll;
 }
 
 void RslsDualRateCtrl::updateLinks(uint64_t now)
@@ -493,11 +549,37 @@ bool RslsDualRateCtrl::hardLock() const
 	       _switches.kill_switch == manual_control_switches_s::SWITCH_POS_ON;
 }
 
-bool RslsDualRateCtrl::armedOutput() const
+// [Chainwing Xin2] C0 发解锁意图，翼板分别否决；地面收齐四翼动力就绪才允许动力。
+// 空中不把单翼掉线变成整机停桨，保留独立看门狗和最后一次明确的总动力否决。
+void RslsDualRateCtrl::updateAuthority(uint64_t now)
 {
-	return _validSensor && _ioReady.load() && _armed.armed && !hardLock() &&
-	       _nav != net::Nav::Disabled && _motorMaximum > 0.f &&
-	       (_board == 0 || (_masterArmed && !_localInhibit && (_freshMaster || net::controlled(_nav))));
+    bool powerPermit = true;
+    const bool peer = !_board || (_masterArmed && !_localInhibit && (_freshMaster || net::controlled(_nav)));
+    const auto &r = _span.reference;
+    if (_board) {
+        const bool fresh = net::fresh(now, r.time, wire2::MaxAge);
+        if (fresh) {
+            _ground = (r.flags & wire2::Ground) != 0;
+            _groundLock = (r.flags & wire2::GroundLock) != 0;
+            _masterPower = (r.flags & wire2::MotorPermit) && (r.flags & wire2::Armed);
+        }
+        if (!_masterArmed || !_armed.armed || hardLock()) { _masterPower = false; }
+        powerPermit = _masterPower && (!_ground || (fresh && _freshMaster));
+    } else if (_ground) {
+        for (unsigned b=1; b<net::BoardCount; ++b) {
+            const auto &node = _span.nodes[b];
+            const auto &reply = _snapshot.latest[b];
+            powerPermit &= rsls::ControlAuthority::groundPeerReady(now, node.time, reply.time, net::PeerDeadlineUs,
+                node.health & wire2::SensorValid, node.health & wire2::MotorReady,
+                reply.value.flags.armed, reply.value.flags.failsafe);
+        }
+    }
+    const bool group = net::controlled(_nav) && !_ground && _links.ready() &&
+        _watchdog.state() != rsls::WatchdogState::Failsafe;
+    _authority = rsls::ControlAuthority::evaluate({hardLock(), _armed.armed, _armed.prearmed,
+        _validSensor, _ioReady.load(), _nav != net::Nav::Disabled, peer, group, powerPermit,
+        _publishFault.load(), _motorMaximum});
+    _denied.store(_authority.denied);
 }
 
 void RslsDualRateCtrl::followerArming(uint64_t now, bool newMaster)
@@ -557,12 +639,18 @@ void RslsDualRateCtrl::publishTakeoffIntegral(uint64_t sample, uint64_t now)
 	status.baro_valid = _takeoffIntegral.barometerValid();
 	status.pitot_valid = _takeoffInputs.pitotValid;
 	status.throttle_valid = _takeoffInputs.throttleValid;
-	status.armed = _board == 0 ? _takeoffInputs.armed : armedOutput();
+	status.armed = _board == 0 ? _takeoffInputs.armed : _authority.armed;
 	status.stabilized = _board == 0 ? _takeoffInputs.stabilized : _nav == net::Nav::Stabilized;
 	status.reported_landed = _takeoffInputs.landed;
 	status.board_id = _board;
 	status.takeoff_phase = static_cast<uint8_t>(_reference.takeoffPhase);
 	_takeoffPub.publish(status);
+}
+
+// [Chainwing Xin2] 最低位为最后一次发布是否处于受控解锁态，剩余位为无符号代数。
+void RslsDualRateCtrl::published(bool both, bool live)
+{
+    if (both) { _published.store(((_published.load() + 2u) & ~1u) | unsigned(live)); }
 }
 
 void RslsDualRateCtrl::publishLocked(uint64_t sample, uint64_t now)
@@ -571,12 +659,12 @@ void RslsDualRateCtrl::publishLocked(uint64_t sample, uint64_t now)
 	motors.timestamp = now;
 	motors.timestamp_sample = sample;
 	rsls::fillValues(motors.control, float(NAN));
-	_motorPub.publish(motors);
+	const bool sent = _motorPub.publish(motors);
 	actuator_servos_s servos{};
 	servos.timestamp = now;
 	servos.timestamp_sample = sample;
 	rsls::fillValues(servos.control, float(NAN));
-	_servoPub.publish(servos);
+	published(_servoPub.publish(servos) && sent, false);
 }
 
 bool RslsDualRateCtrl::laneLost(unsigned lane, uint64_t now) const
@@ -609,16 +697,19 @@ bool RslsDualRateCtrl::collectBoards(uint64_t slot, xn::Input &input, unsigned &
 void RslsDualRateCtrl::updateBattery(uint64_t sample)
 {
     _batterySub.update(&_battery);
-    float voltage = _battery.connected && _battery.voltage_v > 0.f ? _battery.voltage_v : NAN;
-    _busCurrent = _battery.connected && _battery.current_a >= 0.f ? _battery.current_a : NAN;
+    // [Chainwing Xin2] 按发布时钟剔除超龄、未来与非有限值，不让陈旧的低压长期抬升推力。
+    const bool valid = rsls::usableBattery(hrt_absolute_time(), _battery.timestamp, _battery.connected, _battery.voltage_v);
+    float voltage = valid ? _battery.voltage_v : NAN;
+    _busCurrent = valid && std::isfinite(_battery.current_a) && _battery.current_a >= 0.f ? _battery.current_a : NAN;
 #ifdef RSLS_XIN1_SITL
     double simVoltage{}, simCurrent{};
     const bool freshPower = _xin1Bus.readPower(sample/3000, simVoltage, simCurrent);
     voltage = freshPower && simVoltage > 0. ? float(simVoltage) : NAN;
-    _busCurrent = freshPower ? float(simCurrent) : NAN;
+    _busCurrent = freshPower && std::isfinite(float(simCurrent)) && simCurrent >= 0. ? float(simCurrent) : NAN;
 #else
     (void)sample;
 #endif
+    _batteryValid.store(std::isfinite(voltage));
     if (std::isfinite(voltage)) {
         _batteryFiltered = std::isfinite(_batteryFiltered) ? _batteryFiltered+.025f*(voltage-_batteryFiltered) : voltage;
     } else {
@@ -628,7 +719,9 @@ void RslsDualRateCtrl::updateBattery(uint64_t sample)
 
 bool RslsDualRateCtrl::updateDistributed(xn::Input &in, const rsls::AirData &air, uint16_t slot, uint64_t now, bool slow)
 {
-    fp::NewObservation previous{};
+    // [Chainwing Xin2] 仅新拍填充创新量，失配列保持零。
+    auto &previous = _work.previous;
+    previous.fill(0.f);
     uint8_t mask{};
     const uint16_t target = uint16_t(slot-1);
     const bool newSlot = slow && (!_localInnovation.time || _localInnovation.sequence != slot);
@@ -644,33 +737,39 @@ bool RslsDualRateCtrl::updateDistributed(xn::Input &in, const rsls::AirData &air
             }
         }
     }
-    rsls::Array<float,7> local{};
+    auto &local = _work.local;
+    local.fill(0.f);
     if (!_newSls.updateDistributed(in, newSlot, air, _board, slot, previous, mask, _outerPI, _result, local)) {
         return false;
     }
     if (newSlot) {
         if (_board != 0) { local[5] = _result.motorDifference[net::Layout[_board].motor0]; }
+        // [Chainwing Xin2] 缺上一拍新息时仍发送自己的新息以便重新成组，但不可续期整组舵量。
         _localInnovation = {slot, now, local};
+        if (mask != 31) { _age.servoValid = false; return false; }
+        _age.acceptSlow(slot, now);
     }
     return true;
 }
 
 void RslsDualRateCtrl::computeWing(const rsls::Sensor &sensor, uint64_t now, bool slow)
 {
-    if (_tuning.mode != fp::Architecture::Distributed || !fp::RearWing.valid(_tuning.mode)) { return; }
+    if (_tuning.mode != fp::Architecture::Distributed) { return; }
     const auto &ref = _span.reference;
     const auto &cmd = _span.command;
     _controllerActive = false;
-    const bool flying = armedOutput() && (ref.flags & wire2::Controlled) && !(ref.flags & wire2::Ground) &&
-        _watchdog.state() != rsls::WatchdogState::Failsafe && net::fresh(now, ref.time, wire2::MaxAge) &&
-        _validSensor && net::fresh(now, _masterTime, wire2::MaxAge);
+    const bool flying = _authority.group_allowed && (ref.flags & wire2::Controlled) && !(ref.flags & wire2::Ground) &&
+        net::fresh(now, ref.time, wire2::MaxAge) && net::fresh(now, _masterTime, wire2::MaxAge);
     if (!flying) {
         if (_inFlight) { _newSls.reset(); _localInnovation = {}; }
         _inFlight = false;
+        _age.servoValid = false;
         return;
     }
     _inFlight = true;
-    xn::Input in{};
+    // [Chainwing Xin2] 清空工作输入，防止未收到的通道继承前一拍。
+    auto &in = _work.input;
+    in = {};
     const auto a = rsls::euler(sensor.attitude);
     const auto &center = _masterMessage.innovation;
     in.boards[fp::WireToMeasurement[_board]] = {a[0],a[1],asDouble(sensor.gyro)};
@@ -686,10 +785,15 @@ void RslsDualRateCtrl::computeWing(const rsls::Sensor &sensor, uint64_t now, boo
     in.rollReference = ref.roll;
     in.pitchReference = ref.pitch;
     in.desiredRatesFrd = asDouble(ref.rates);
-    rsls::AirData air{};
+    auto &air = _work.air;
+    air = {};
     air.qScale = ref.q;
-    if (cmd.invQ > 0.f && cmd.sequence == ref.sequence) { air.qSlow = 1.f / cmd.invQ; }
-    _controllerActive = updateDistributed(in, air, ref.sequence, now, slow);
+    // [Chainwing Xin2] 缺少同序动压时不以名义值续期实际舵基值。
+    if (!(cmd.invQ > 0.f) || !std::isfinite(cmd.invQ) || cmd.sequence != ref.sequence || !net::fresh(now, cmd.time, wire2::MaxAge)) { return; }
+    air.qSlow = 1.f / cmd.invQ;
+    // [Chainwing Xin2] 实板和仿真使用同一慢拍寿命；本地创新量的发布不依赖解算已完整。
+    const bool solved = updateDistributed(in, air, ref.sequence, now, slow);
+    _controllerActive = _age.usable(solved, now, fp::slowUs(_tuning.mode));
 }
 
 void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample, uint64_t now, bool slow)
@@ -704,29 +808,36 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
 
     _controllerActive = false;
     _airSlotValid = false;
-    if (!armedOutput()) {
+    if (!_authority.armed) {
         if (_inFlight) { _newSls.reset(); _outerPI = {}; _localInnovation = {}; }
         _inFlight = false;
         _motorMixer.reset();
         _group = {};
+        _age = {};
+        _resumeHold = false;
         return;
     }
-    const bool flying = net::controlled(_nav) && !_ground && _links.ready() &&
-        _watchdog.state() != rsls::WatchdogState::Failsafe;
+    // [Chainwing Xin2] 组控退出时立即撤销许可，即使下一拍链路恢复也要等新慢解。
+    const bool flying = _authority.group_allowed;
+    if (!flying) { _age.servoValid = false; }
     if (!flying && _inFlight) { _newSls.reset(); _outerPI = {}; _localInnovation = {}; }
     _inFlight = flying;
     const auto &air = _airFilter.data();
     _airDown = sensor.velocity[2];
     _airTas = _airspeed.true_airspeed_m_s;
-    xn::Input in{};
+    // [Chainwing Xin2] 清空工作输入，防止未收到的通道继承前一拍。
+    auto &in = _work.input;
+    in = {};
     in.velocityFrd = asDouble(sensor.velocity);
     unsigned age = 0;
     const bool available = collectBoards(slot, in, age);
-    rsls::MotorDemand motors{};
+    auto &motors = _work.demand;
+    motors = {};
     motors.collective = _collective;
     motors.yaw = _yawStick;
     motors.slowSpeed = air.slow;
-    motors.armed = true;
+    motors.armed = _authority.motors_allowed;
+    motors.pivotAllowed = _pivotAllowed;
     motors.ground = _ground;
     if (_ground) {
         for (unsigned b=1; b<net::BoardCount; ++b) {
@@ -747,24 +858,31 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
         in.rollReference = ref[0];
         in.pitchReference = ref[1];
         in.desiredRatesFrd = asDouble(_reference.gyro);
-        in.holdEta = _reference.takeoffPhase == rsls::TakeoffPhase::Hold;
+        // [Chainwing Xin2] 复飞保持请求跨快拍保留，直到第一次真正执行积分的慢拍。
+        if (slow) {
+            const auto state = _takeoffIntegral.takeSlowState();
+            _resumeHold |= state == rsls::TakeoffIntegralGate::State::LandingHold &&
+                _takeoffIntegral.phase() == rsls::TakeoffPhase::Active;
+        }
+        in.holdEta = _takeoffIntegral.holdIntegral(_integralGateEnabled, _resumeHold);
 #ifdef RSLS_XIN1_SITL
         _airSlotValid = _tuning.airSlot && _xin1Bus.readAirspeed(slot - age, in.velocityFrd[2], in.airspeed);
 #endif
         if (!_airSlotValid) { in.airspeed = pitotValid(now) ? double(_airspeed.true_airspeed_m_s) : 0.; }
         _airDown = in.velocityFrd[2];
         _airTas = in.airspeed;
-        if (fp::RearWing.valid(_tuning.mode)) {
-            _controllerActive = _tuning.mode == fp::Architecture::Distributed ?
-                updateDistributed(in, air, _spanSeq, now, slow) :
-                _newSls.update(in, slow, air, _tuning, _outerPI, _result);
-            if (_controllerActive) {
-                _group = _result.servoBase;
-                _broadcast.roll = ref[0] + _outerPI.eta[0];
-                _broadcast.pitch = ref[1] + _outerPI.eta[1];
-            }
+        _controllerActive = _tuning.mode == fp::Architecture::Distributed ?
+            updateDistributed(in, air, _spanSeq, now, slow) :
+            _newSls.update(in, slow, air, _tuning, _outerPI, _result);
+        if (_controllerActive && slow) {
+            if (_tuning.mode == fp::Architecture::Central) { _age.acceptSlow(_spanSeq, now); }
+            _resumeHold = false;
         }
+        _controllerActive = _age.usable(_controllerActive, now, fp::slowUs(_tuning.mode));
         if (_controllerActive) {
+            for (auto port : fp::Servo) { _group[port] = _result.servoBase[port]; }
+            _broadcast.roll = ref[0] + _outerPI.eta[0];
+            _broadcast.pitch = ref[1] + _outerPI.eta[1];
             _sampleAge = age * 3000;
             for (unsigned i=0; i<fp::Motor.size(); ++i) { motors.difference[i] = _result.motorDifference[fp::Motor[i]]; }
             if (_tuning.mode == fp::Architecture::Distributed) {
@@ -791,12 +909,12 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
     motors.voltage = _tuning.sharedVoltage ? _batteryFiltered : NAN;
     _motorResult = _motorMixer.step(motors, _tuning);
     for (unsigned i=0; i<fp::Motor.size(); ++i) { _group[fp::Motor[i]] = _motorResult.output[i]; }
-    _groupTime = now;
-#ifdef RSLS_XIN1_SITL
+    // [Chainwing Xin2] 电机刷新独立计时，不给慢舵续命。解算失败只能走局部路径。
+    _age.motor(now, _authority.motors_allowed);
     if (!_controllerActive) {
         for (auto p : fp::Servo) { _group[p] = NAN; }
     }
-    // A finite motor command remains available independently of the servo path and the input lock.
+#ifdef RSLS_XIN1_SITL
     if (_offlineSamples) { _xin1Bus.writeCommand(slot, _group); }
 #endif
 }
@@ -804,21 +922,37 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
 void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sample, uint64_t now, bool slow)
 {
     (void)slow;
-    if (!_validSensor || hardLock() || _nav == net::Nav::Disabled) { publishLocked(sample, now); return; }
+    // [Chainwing Xin2] 不复用前一次解锁周期的舵基值、滑翔锚点或执行量。
+    if (!_authority.servos_allowed) {
+        _age = {};
+        _glide = {};
+        _lastMotor = {};
+        _lastServo = {};
+        _lastDemand = {};
+        publishLocked(sample, now);
+        return;
+    }
 
     xn::Actuators group = _group;
-    bool newGroup = _board == 0 && net::fresh(now, _groupTime, GyroTimeout);
+    bool haveServo = !_board && _controllerActive;
+    bool haveMotor = !_board && _age.motorFresh(now, GyroTimeout);
     const wire2::Reference &latest = _span.reference;
     const wire2::Command &command = _span.command;
     const auto &ref = command.sequence == latest.sequence ? latest : _span.previousReference;
     const bool haveRef = net::fresh(now, ref.time, wire2::MaxAge);
-    if (_board != 0 && haveRef) {
-        _ground = (ref.flags & wire2::Ground) != 0;
-        _groundLock = (ref.flags & wire2::GroundLock) != 0;
-    }
-    if (_board != 0 && haveRef && command.sequence == ref.sequence &&
-        net::fresh(now, command.time, wire2::MaxAge)) {
-        newGroup = true;
+    if (_board && haveRef && command.sequence == ref.sequence && net::fresh(now, command.time, wire2::MaxAge)) {
+        // [Chainwing Xin2] 同序配对，禁止新一拍否决后回用旧的地面动力或解算。
+        haveMotor = (ref.flags & wire2::MotorPermit) && (ref.flags & wire2::Armed) &&
+            (!_ground || (ref.sequence == latest.sequence && (ref.flags & wire2::Ground)));
+        _age.motor(command.time, haveMotor);
+        haveMotor = _age.motorFresh(now, wire2::MaxAge);
+        if (_tuning.mode == fp::Architecture::Central) {
+            if (ref.flags & wire2::SolutionValid) { _age.acceptSlow(ref.sequence, ref.time); }
+            else { _age.servoValid = false; }
+        }
+        haveServo = (ref.flags & wire2::SolutionValid) && (latest.flags & wire2::SolutionValid) &&
+            !(ref.flags & wire2::Ground) && _age.servoFresh(now, fp::slowUs(_tuning.mode)) &&
+            (_tuning.mode == fp::Architecture::Central || _controllerActive);
         for (unsigned j=0; j<2; ++j) {
             const auto port = fp::BoardServo[_board][j];
             if (_tuning.mode == fp::Architecture::Distributed) {
@@ -836,7 +970,7 @@ void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sam
     const auto mode = coreMode(_nav);
     const float blend = 1.f - _watchdog.alpha();
     const bool healthy = _watchdog.state() != rsls::WatchdogState::Failsafe;
-    const bool useGroup = armedOutput() && mode == rsls::Mode::Stabilized && !_ground && healthy && newGroup;
+    const bool useGroup = _authority.group_allowed && haveServo;
     const float scale = _board == 0 ? _airFilter.data().qScale : (haveRef ? ref.q : 1.f);
     const auto &master = _masterMessage.reference;
     const float manualRoll = _board == 0 ? stick(_stick.roll) : master.roll;
@@ -849,7 +983,7 @@ void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sam
     servos.timestamp_sample = motors.timestamp_sample = sample;
     rsls::fillValues(servos.control, float(NAN));
     rsls::fillValues(motors.control, float(NAN));
-    if (_armed.prearmed || _armed.armed) {
+    {
         for (unsigned j = 0; j < 2; ++j) {
             const unsigned port = fp::BoardServo[_board][j];
             const auto sign = fp::ServoSign[port];
@@ -861,8 +995,6 @@ void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sam
             if (mode == rsls::Mode::Manual) {
                 raw = trim - 20.f * (float(sign[0])*manualRoll + float(sign[1])*manualPitch);
                 fast = 0.f;
-            } else if (useGroup && std::isfinite(group[port])) {
-                raw = group[port] + scale * fast;
             } else if (_ground) {
                 raw = _board == 0 ? fast : _tuning.groundOuterDamping * fast;
             } else {
@@ -871,11 +1003,21 @@ void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sam
                 const float limit = _board == 0 ? w.c0Limit : w.wingLimit;
                 const float sas = _board == 0 ? w.sasC0 : w.sasWing;
                 const float center = clampValue(sign[0]*kp*attitude[0] + sign[1]*kq*(attitude[1]-trimPitch), -limit, limit);
-                const float oldSlow = _watchdog.state() == rsls::WatchdogState::Failsafe ?
+                const float oldSlow = !healthy ?
                     (_lastDemand[j]-trim) * (_watchdog.alpha()/rsls::maxValue(.001f, _watchdog.tripAlpha())) : 0.f;
-                raw = trim + oldSlow + scale*fast*(1.f+blend*(sas-1.f)) + blend*center;
+                const float base = useGroup && std::isfinite(group[port]) ? float(group[port]) : trim;
+                // [Chainwing Xin2] 恢复从完整降级端点淡入，参考速率、本地阻尼和回中同时过渡。
+                if (_watchdog.state() == rsls::WatchdogState::Recovery) {
+                    const float local = rsls::localFeedback(_board, port, sensor.gyro, rsls::Vec<3>{});
+                    raw = rsls::restoreServo(trim + scale*local*sas + center, base + scale*fast, _watchdog.alpha());
+                    fast = rsls::restoreServo(local*sas, fast, _watchdog.alpha());
+                } else if (healthy) {
+                    raw = base + scale*fast;
+                } else {
+                    raw = trim + oldSlow + scale*fast*(1.f+blend*(sas-1.f)) + blend*center;
+                }
+                if (healthy) { _lastDemand[j] = useGroup ? raw - scale*fast : trim; }
             }
-            if (healthy) { _lastDemand[j] = raw - scale*fast; }
             _localFast[j] = fast;
             target = clampValue(raw, -fp::ServoLimit, fp::ServoLimit);
             _fastGap = rsls::maxValue(_fastGap, std::fabs(raw-target));
@@ -883,37 +1025,42 @@ void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sam
             _lastServo[j] += clampValue(target-_lastServo[j], -fp::ServoStep, fp::ServoStep);
             servos.control[j] = servoNorm(_lastServo[j]);
         }
-    } else {
-        _lastServo = {};
     }
-    if (armedOutput()) {
+    if (_authority.motors_allowed) {
         const float v = _batteryFiltered;
         const float localScale = rsls::voltageScale(v, _tuning.voltageCompensation && !_tuning.sharedVoltage);
         for (unsigned j=0; j<(_board == 0 ? 2u : 1u); ++j) {
             const unsigned port = j == 0 ? map.motor0 : map.motor1;
-            float u = newGroup && std::isfinite(group[port]) ? float(group[port]) : (_ground ? 0.f : _collective);
-            if (_board != 0 && !_ground) {
-                const float mix = _watchdog.wingGlideMix(_phase);
-                if (mix > 0.f && !_gliding) { _glideAnchor[j] = _lastMotor[j]; _gliding = true; }
-                if (mix > 0.f) { u = _glideAnchor[j] + mix*(w.glideThrottle-_glideAnchor[j]); }
-                else if (_watchdog.state() == rsls::WatchdogState::Recovery && _gliding) {
-                    u = _lastMotor[j] + _watchdog.alpha()*(u-_lastMotor[j]);
-                } else { _gliding = false; }
-            }
+            // [Chainwing Xin2] 统一在最终占空比域做滑翔与恢复，锚点绝不再乘电压系数。
+            const float u = haveMotor && std::isfinite(group[port]) ? float(group[port]) : (_ground ? 0.f : _collective);
+            float duty = localScale * u;
+            if (_board && !_ground) {
+                duty = _glide.step(duty, _lastMotor[j], w.glideThrottle, _watchdog.wingGlideMix(_phase),
+                    _watchdog.state() == rsls::WatchdogState::Recovery, _watchdog.alpha());
+            } else { _glide = {}; }
             const float upper = _ground && _collective > 0.f ? rsls::minValue(u, _motorMaximum) : _motorMaximum;
-            motors.control[j] = _lastMotor[j] = clampValue(localScale*u, 0.f, upper);
+            motors.control[j] = _lastMotor[j] = clampValue(duty, 0.f, upper);
         }
     } else {
         _lastMotor = {};
-        _gliding = false;
+        _glide = {};
     }
-    _servoPub.publish(servos);
-    _motorPub.publish(motors);
+    // [Chainwing Xin2] 计算中途若被独立监视器否决，恢复执行时也只能发布锁定值。
+    if (_publishFault.load()) { publishLocked(sample, now); return; }
+    // [Chainwing Xin2] 两个话题均成功才更新心跳，单边失败不续命。
+    // [Chainwing Xin2] 首次受控写入前就启用观察。部分发布失败不前移高位成功代数。
+    if (_authority.armed) { _published.store(_published.load() | 1u); }
+    const bool servoSent = _servoPub.publish(servos);
+    if (_publishFault.load()) { publishLocked(sample, now); return; }
+    const bool motorSent = _motorPub.publish(motors);
+    published(servoSent && motorSent, _authority.armed);
 }
 
 void RslsDualRateCtrl::sendSlow(const rsls::Sensor &sensor)
 {
-    net::Message m{};
+    // [Chainwing Xin2] 组帧空间归此实例，SPSC 仍按值传给 I/O 线程。
+    auto &m = _work.message;
+    m = {};
     m.board = _board;
     if (_board == 0) {
         m.seq = _seq++;
@@ -926,7 +1073,7 @@ void RslsDualRateCtrl::sendSlow(const rsls::Sensor &sensor)
         _haveWingSeq = true;
     }
     m.flags.nav = _nav;
-    m.flags.armed = armedOutput();
+    m.flags.armed = _authority.armed;
     m.flags.failsafe = _watchdog.localFlag();
     if (_validSensor) {
         const auto a = rsls::euler(sensor.attitude);
@@ -938,7 +1085,8 @@ void RslsDualRateCtrl::sendSlow(const rsls::Sensor &sensor)
         if (_board == 0) { rsls::zerocal::overlayReference(m, _zeroCal.outgoing); }
         else { rsls::zerocal::overlayReport(m, _zeroCal.reply); }
     }
-    net::Batch fastFrames{};
+    auto &fastFrames = _work.frames;
+    fastFrames.count = 0;
     uint16_t slot{};
     if (_board == 0) {
         slot = _spanSeq++;
@@ -950,7 +1098,8 @@ void RslsDualRateCtrl::sendSlow(const rsls::Sensor &sensor)
         r.rates = _broadcast.gyro;
         r.flags = (m.flags.armed ? wire2::Armed : 0) | (_ground ? wire2::Ground : 0) |
             (net::controlled(_nav) ? wire2::Controlled : 0) | (_controllerActive ? wire2::SolutionValid : 0) |
-            (_groundLock ? wire2::GroundLock : 0);
+            // [Chainwing Xin2] 解锁与动力分开广播，无许可的翼板不能用总油门自行补位。
+            (_groundLock ? wire2::GroundLock : 0) | (_authority.motors_allowed ? wire2::MotorPermit : 0);
         r.calibration = static_cast<uint8_t>(_zeroCal.outgoing.command);
         wire2::references(fastFrames, r);
         for (unsigned b=1; b<net::BoardCount; ++b) {
@@ -962,20 +1111,23 @@ void RslsDualRateCtrl::sendSlow(const rsls::Sensor &sensor)
         slot = _span.reference.time ? _span.reference.sequence : m.seq;
         // During a bilateral outage no new C0 slot exists. Do not transmit stale fields.
         if (_haveSpanWing && slot == _lastSpanWing) { return; }
-        {
-            _haveSpanWing = true;
-            _lastSpanWing = slot;
-            const auto &gravity = sensor.attitude[2];
-            const uint8_t saturations = uint8_t((_satMask >> fp::BoardServo[_board][0]) & 3u);
-            wire2::observations(fastFrames, _board, slot, gravity, sensor.gyro, saturations, _validSensor ? wire2::SensorValid : 0);
-        }
+        _haveSpanWing = true;
+        _lastSpanWing = slot;
+        const auto &gravity = sensor.attitude[2];
+        const uint8_t saturations = uint8_t((_satMask >> fp::BoardServo[_board][0]) & 3u);
+        // [Chainwing Xin2] 只报告本机就绪，不能等待总许可而造成循环依赖。
+        const bool ready = _authority.armed && _freshMaster && _motorMaximum > 0.f && !_watchdog.localFlag();
+        const uint8_t health = (_validSensor ? wire2::SensorValid : 0) | (ready ? wire2::MotorReady : 0);
+        wire2::observations(fastFrames, _board, slot, gravity, sensor.gyro, saturations, health);
     }
-    if (_tuning.mode == fp::Architecture::Distributed && _controllerActive &&
-        _localInnovation.time && _localInnovation.sequence == slot) {
+    if (_tuning.mode == fp::Architecture::Distributed && _authority.group_allowed && _inFlight &&
+        net::fresh(hrt_absolute_time(), _localInnovation.time, fp::slowUs(_tuning.mode)) && _localInnovation.sequence == slot) {
         wire2::innovations(fastFrames, _board, slot, _localInnovation.values);
     }
     if (m.seq % 4 == 0) {
-        fastFrames.frames[fastFrames.count++] = wire2::power(_board,slot,_batteryFiltered,_busCurrent,0);
+        fastFrames.frames[fastFrames.count++] = wire2::power(_board,slot,_batteryFiltered,_busCurrent,
+            // [Chainwing Xin2] 电源记录原有告警字节的低两位标明电压或电流无效。
+            uint8_t((!_batteryValid.load() ? 1u : 0u) | (!std::isfinite(_busCurrent) ? 2u : 0u)));
     }
     const auto packet=net::fd::pack(m,slot,fastFrames);
     if (!packet.count || !_transmit.push(packet)) { _txDrops.fetch_add(1); }
@@ -990,8 +1142,8 @@ void RslsDualRateCtrl::diagnostics(const rsls::Sensor &sensor, uint64_t sample, 
     const auto &wire = _board == 0 ? _broadcast : _masterMessage.reference;
     const auto angles = rsls::euler(_reference.attitude);
 #ifndef RSLS_XIN1_SITL
-    if (_armed.armed && _battery.connected && now - _lastBatteryWarning >= 5000000 &&
-        (_battery.current_a > (_board == 0 ? 65.f : 38.f) ||
+    if (_armed.armed && _batteryValid.load() && now - _lastBatteryWarning >= 5000000 &&
+        (_busCurrent > (_board == 0 ? 65.f : 38.f) ||
          (_battery.voltage_v > 0.f && _battery.voltage_v < 19.2f))) {
         mavlink_log_warning(&_zeroCal.mavlinkLog, "RSLS battery alert on board %u", unsigned(_board));
         _lastBatteryWarning = now;
@@ -1027,7 +1179,7 @@ void RslsDualRateCtrl::diagnostics(const rsls::Sensor &sensor, uint64_t sample, 
     status.velocity_observation_valid_mask = _velocityObservationMask;
     status.velocity_observation_valid = _velocityObservationMask ==
         (rsls::AirBaroVelocity::Forward | rsls::AirBaroVelocity::DownBody);
-    status.armed = armedOutput();
+    status.armed = _authority.armed;
     status.saturated = _satMask != 0;
     status.differential_scale = _motorResult.differentialScale;
     status.integral_hold_mask = _result.integralHoldMask;
@@ -1124,7 +1276,8 @@ void RslsDualRateCtrl::Run()
     }
 
     ScheduleDelayed(GyroTimeout);
-    vehicle_angular_velocity_s angular{};
+    // [Chainwing Xin2] 工作队列回调只保留引用，传感器临时值驻实例内。
+    auto &angular = _work.angular;
     if (!_gyro.update(&angular) || angular.timestamp_sample <= _lastFastSample) {
         if (!net::fresh(start, _lastFastSample, GyroTimeout)) { publishLocked(_lastFastSample, start); }
         return;
@@ -1158,7 +1311,9 @@ void RslsDualRateCtrl::Run()
     _switchSub.update(&_switches);
     _vehicleSub.update(&_vehicle);
     const bool freshArming = net::fresh(hrt_absolute_time(), _armed.timestamp, ArmedTimeout);
-    if (!freshArming) { _armed.armed = false; }
+    if (!freshArming) { _armed.armed = _armed.prearmed = false; }
+    // [Chainwing Xin2] 失去解锁订阅不等于确认上锁，不能借此清除发布故障。
+    else if (!_armed.armed && _publishFault.load()) { _publishFault.store(false); }
     parameter_update_s update{};
     if (_parameterSub.update(&update)) {
         _softwareGroundLock = flag("RSLS_GND_LOCK", false);
@@ -1170,7 +1325,8 @@ void RslsDualRateCtrl::Run()
         parameters();
         _parametersPending = false;
     }
-    rsls::Sensor sensor{};
+    auto &sensor = _work.sensor;
+    sensor = {};
     _validSensor = readSensor(sensor, angular, start);
     const uint64_t now = hrt_absolute_time();
     const bool slow = _phase == 0;
@@ -1180,8 +1336,11 @@ void RslsDualRateCtrl::Run()
     if (_canMode.load() == 1 && _txLane.load() == 0) {
         for (unsigned b = 0; b < net::BoardCount; ++b) {
             if (b == _board || (_board != 0 && b != 0)) { continue; }
-            const auto t = _span.laneTime[0][b];
-            if (t && now >= t && now - t >= 30000u) { _txLane.store(1); break; }
+            // [Chainwing Xin2] CRC、完整重组与序号去重之后的对端到达时刻，覆盖 t=0 冷启。
+            if (_laneSelector[b].backup(now, _snapshot.laneTime[0][b], _snapshot.laneTime[1][b])) {
+                _txLane.store(1);
+                break;
+            }
         }
     }
     if (slow) {
@@ -1194,6 +1353,7 @@ void RslsDualRateCtrl::Run()
         } else { _watchdog.reset(); }
         updateZeroCal(sensor, now);
     }
+    updateAuthority(now);
     computeGroup(sensor, angular.timestamp_sample, now, slow);
     publishActuators(sensor, angular.timestamp_sample, now, slow);
     if (slow) {
@@ -1239,6 +1399,10 @@ int RslsDualRateCtrl::print_status()
 {
 	PX4_INFO("board %u | MODE %u | gyro callbacks %u | CAN I/O %s | TX drops %u",
 		 _board, _activeMode.load(), _ticks.load(), _ioReady.load() ? "ready" : "unavailable", _txDrops.load());
+    // [Chainwing Xin2] 无需改变既有 ULog 布局即可核查拒绝位图、供电和独立心跳。
+    PX4_INFO("deny=0x%x battery_valid=%u output_seq=%u timeouts=%u latched=%u",
+             _denied.load(), unsigned(_batteryValid.load()), _published.load() >> 1,
+             _timeouts.load(), unsigned(_publishFault.load()));
 	return PX4_OK;
 }
 

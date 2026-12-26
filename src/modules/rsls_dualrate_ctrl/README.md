@@ -14,6 +14,12 @@
 
 `Xin1Control` 的 `YawFreeDecoder`、`Xin1SitlBus` 和 `rsls_xin1_status` 是两种架构的共享接口。已移除旧 MODE 0 控制器。
 
+## v2 实板审阅入口
+
+[ControlGuard.hpp](core/ControlGuard.hpp) 将硬锁、舵、动力和组控分开判定。`RslsDualRateCtrl::Run` 每拍统一更新，`publishActuators` 在输出末端保留 ±20° 和每 3 ms 0.6° 的限制。`CommandAge` 分开维护成功慢舵序号、时间及电机有效期。单独更新电机不能复活舵。`wq:rsls_ctrl` 栈 8,192 B，计算工作区归每个实例。`ioLoop` 独立监测双话题成功代数，受控发布停顿 30 ms 后锁存并请求停输出，需明确上锁。
+
+地面 C0 等待四翼就绪，翼板再核验 C0 动力许可。新增 CAN 标志要求五板同版。`rsls_dualrate_ctrl status` 给出拒绝位、采样有效性、输出代数与故障锁存。详见[权限表和 Commander 方案](../../../CHAINWING_MODIFICATIONS.md)。实板不使用仿真辅助解锁，本地 Commander 拒绝就绪时保持禁止。
+
 ## 参数入口
 
 | 参数 | 含义 |
@@ -21,8 +27,10 @@
 | `RSLS_BOARD_ID` | 0=C0，1=F1，2=F2，3=R1，4=R2。板号与测量顺序不同 |
 | `RSLS_ARCH_MODE` | 五板设置一致。2 为默认，每 2 个 3 ms 快拍执行分布式慢环。1 每 5 拍执行集中式慢环。非法值告警并回退 2 |
 | `RSLS_CAN_MODE` | 0 为镜像双路，1 为主路优先。该参数不选择控制架构 |
-| `RSLS_INT_GATE_EN`、`RSLS_TO_*`、`RSLS_HOLD_PHI` | 起降与积分许可，分开检查气压基准、有效空速、杆量及连续计时 |
-| `RSLS_THR_CMD_MAX`、`RSLS_THR_MAX` | 前者限制杆量指令，后者限制电机输出。跑道仿真前者默认 0.20 |
+| `RSLS_INT_GATE_EN`、`RSLS_TO_*`、`RSLS_HOLD_PHI` | 首项只控制积分冻结，始终跟踪起降，分开检查气压基准、有效空速、杆量及连续计时 |
+| `RSLS_THR_CMD_MAX`、`RSLS_THR_MAX` | 前者限制杆量指令，后者为零只禁动力，不取消获准的舵闭环。跑道仿真前者默认 0.20 |
+| `RSLS_GND_PIVOT`、`RSLS_GND_LK_CH` | 默认不准零油门原地转向。需独立有效开关、有效落地和 GroundRoll，软件锁不能代替物理开关 |
+| `RSLS_WD_GLIDE` | 负值取 0.045 占空比，0 保持为 0。恢复用 225 ms 默认权重渐变 |
 | `RSLS_WD_*`、`RSLS_CAL_*` | 失效保护与静态校零。校零要求上锁，未接实物前请勿将仿真偏置移植到实板 |
 
 核对[参数定义](rsls_dualrate_ctrl_params.c)时同时查看[机架默认值](../../../ROMFS/px4fmu_common/init.d/airframes/40099_chainwing_rsls)。待处理的架构变化只在收到有效上锁状态后装载。`param show` 反映存储值，`rsls_dualrate_ctrl status` 可核对实际运行模式。
@@ -40,6 +48,7 @@ python3 Tools/simulation/chainwing/tools/smoke_xin2.py --seconds 3 --check-switc
 |---|---|
 | 架构、起降、共享控制逻辑 | `architecture_mode12`、`landing_hold`、`flight_logic` |
 | 帧编解码、节拍、回环和整翼时隙 | `canfd_codec`、`canfd_clocks`、`canfd_udp`、`full_span_can` |
+| [工程边界](test/test_hardening.cpp) | `hardening_` 前缀下的 `age`、`recovery`、`bounds`、`failover`、`airspeed`、`power`、`authority`、`heartbeat`、`instances` |
 | 校零状态与协议 | `zero_cal`、`zero_cal_wire` |
 
-共九项，测试源位于 [test](test/)。[校验脚本](../../../Tools/simulation/chainwing/tests/xin2_m2/check.sh) 另核对 MATLAB 导出的固定输入、D 数据及两架构的六组 200×16 输出。五板测试在临时上锁实例间核对模式切换与非法值告警。硬件时序、真实姿态标定及飞行包线另行验证。
+共 18 项，测试源位于 [test](test/)。[校验脚本](../../../Tools/simulation/chainwing/tests/xin2_m2/check.sh) 另核对 MATLAB 导出的固定输入、D 数据及两架构的六组 200×16 输出。五板测试在临时上锁实例间核对模式切换与非法值告警。硬件时序、真实姿态标定及飞行包线另行验证。

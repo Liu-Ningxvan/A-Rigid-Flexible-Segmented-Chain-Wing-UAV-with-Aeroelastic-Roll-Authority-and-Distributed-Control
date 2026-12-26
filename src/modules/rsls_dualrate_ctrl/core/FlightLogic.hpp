@@ -62,7 +62,8 @@ private:
 
 struct MotorDemand {
     float collective{}, yaw{}, slowSpeed{}, voltage{22.2f};
-    bool armed{}, ground{};
+    // [Chainwing Xin2] 零总油门差动必须由独立操作显式批准。
+    bool armed{}, ground{}, pivotAllowed{};
     uint8_t wingRateMask{0x0f};
     rsls::Array<float, 4> relativeYawRates{}; // F1, F2, R1, R2 relative to time-aligned C0
     rsls::Array<float, 6> difference{}; // GZ motor order
@@ -111,6 +112,12 @@ Feedforward trimFeedforward(const profiles::NewProfile &profile, float q, float 
 class NewSls
 {
 public:
+    // [Chainwing Xin2] 参数重载查询初始化结果，不再扫描整张机型常数表。
+    bool valid(profiles::Architecture mode) const noexcept
+    {
+        return mode == profiles::Architecture::Central ? centralOk_ :
+               mode == profiles::Architecture::Distributed && distributedOk_;
+    }
     void reset() noexcept;
     bool update(const xin1::Input &input, bool slow, const AirData &air, const FlightTuning &cfg,
                 OuterPI &outer, xin1::Result &result) noexcept;
@@ -124,8 +131,16 @@ public:
     void pushCohort(uint16_t sequence, const profiles::NewObservation &network, uint8_t validMask) noexcept;
 
 private:
-    profiles::NewObservation observe(const xin1::Input &input, const AirData &air, const OuterPI &outer,
-                                     const xin1::Result &result, const Feedforward &ff) const noexcept;
+    // [Chainwing Xin2] 机型常量在创建实例时分别验证一次，动态输入仍逐拍校验。
+    const bool centralOk_{profiles::RearWing.valid(profiles::Architecture::Central)};
+    const bool distributedOk_{profiles::RearWing.valid(profiles::Architecture::Distributed)};
+    struct Workspace {
+        profiles::NewObservation observation{}, innovation{};
+        xin1::PhysicalState state{};
+        Feedforward ff{};
+    } work_{};
+    void observe(const xin1::Input &input, const AirData &air, const OuterPI &outer,
+                                     const xin1::Result &result, const Feedforward &ff) noexcept;
     void holdTarget(const profiles::PortValues &target, const Feedforward &ff, float scale, unsigned board) noexcept;
     void actuators(const xin1::Input &input, float scale, unsigned board, const Feedforward &ff,
                    xin1::Result &result) noexcept;

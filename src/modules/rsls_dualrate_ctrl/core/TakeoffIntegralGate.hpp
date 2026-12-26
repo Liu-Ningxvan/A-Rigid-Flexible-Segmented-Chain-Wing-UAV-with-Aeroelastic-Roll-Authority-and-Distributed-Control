@@ -52,7 +52,20 @@ public:
 
 	void configure(const Parameters &parameters) noexcept;
 	void update(const Input &input) noexcept;
-	State takeSlowState() noexcept;
+    // [Chainwing Xin2] 软件地面锁不能把 Active 或无有效着陆证据的空中阶段拉回地面。
+    bool softwareLockAllowed(const Input &i) const noexcept
+    {
+        if (!i.armed || phase() == TakeoffPhase::GroundRoll) { return true; }
+        return phase() != TakeoffPhase::Active && i.landedValid && i.landed &&
+               i.pitotValid && !i.pitotStuck && i.airspeed < _parameters.groundAirspeed &&
+               _barometerValid && _relativeAltitude < .3f;
+    }
+    // [Chainwing Xin2] 只冻结积分器，阶段、复飞沿和地面输出判据始终更新。
+    bool holdIntegral(bool strategy, bool pending) const noexcept
+    {
+        return strategy && (phase() == TakeoffPhase::Hold || pending);
+    }
+    State takeSlowState() noexcept;
 	bool groundOutput(const Input &input, bool armed) const noexcept;
 
 	bool enabled() const noexcept { return _parameters.enabled; }
