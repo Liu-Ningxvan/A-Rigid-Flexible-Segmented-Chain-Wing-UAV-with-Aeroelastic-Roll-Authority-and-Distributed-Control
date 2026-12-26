@@ -79,10 +79,10 @@ index 17ef445..f16270f 100644
  mavlink stream -r 50 -s GLOBAL_POSITION_INT -u $udp_gcs_port_local
 diff --git a/ROMFS/px4fmu_common/init.d/airframes/40099_chainwing_rsls b/ROMFS/px4fmu_common/init.d/airframes/40099_chainwing_rsls
 new file mode 100644
-index 0000000..d3e2c9e
+index 0000000..860696d
 --- /dev/null
 +++ b/ROMFS/px4fmu_common/init.d/airframes/40099_chainwing_rsls
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,41 @@
 +#!/bin/sh
 +# [Chainwing Xin2] 机型配置｜为五板控制器加载公共默认值，再按中心板和外翼职责分配传感器及输出。
 +#
@@ -101,8 +101,11 @@ index 0000000..d3e2c9e
 +# Full left rudder at zero throttle is a ground steering command.
 +# Arming is available through Commander and the configured arm switch.
 +param set-default MAN_ARM_GESTURE 0
-+# Zero-collective steering authority measured on the 2 kg configuration.
-+param set-default RSLS_GND_MAX 0.32
++# [Chainwing Xin2] 机型参考坡度低于故障阈值，已有存值仍须经过运行时收紧。
++param set-default RSLS_BANK_MAX 40
++param set-default FD_FAIL_R 60
++param set-default RSLS_GND_MAX 0.24
++param set-default RSLS_GND_RATE 18
 +
 +# A wing accepts C0's arm request through Commander. Local safety and
 +# termination checks remain active. Position and pilot input are local to C0.
@@ -1775,10 +1778,10 @@ index 6c7b306..a540472 100644
  	// Disallow copy construction and move assignment.
 diff --git a/src/modules/rsls_dualrate_ctrl/CMakeLists.txt b/src/modules/rsls_dualrate_ctrl/CMakeLists.txt
 new file mode 100644
-index 0000000..63bc111
+index 0000000..146b8e1
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/CMakeLists.txt
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,87 @@
 +# [Chainwing Xin2] 构建接口｜按平台选择板间传输实现，供 PX4 模块与主机测试共用同一控制核心。
 +set(rsls_core_sources
 +    core/rsls_core.cpp core/ref_generator.cpp core/FlightLogic.cpp
@@ -1836,6 +1839,13 @@ index 0000000..63bc111
 +    foreach(case age recovery bounds failover airspeed power authority heartbeat instances)
 +        add_test(NAME hardening_${case} COMMAND test_hardening ${case})
 +    endforeach()
++    # [Chainwing Xin2] 将原生跟随、地面反馈、包线与桨效保护单独列为回归项。
++    add_executable(test_v3 test/test_v3.cpp)
++    target_include_directories(test_v3 PRIVATE .)
++    target_link_libraries(test_v3 PRIVATE rsls_core)
++    foreach(case follower taxi envelope thrust)
++        add_test(NAME v3_${case} COMMAND test_v3 ${case})
++    endforeach()
 +    add_executable(test_hold test/test_hold.cpp)
 +    target_link_libraries(test_hold PRIVATE rsls_core)
 +    add_test(NAME landing_hold COMMAND test_hold)
@@ -1871,10 +1881,10 @@ index 0000000..f8fb6b0
 +	default n
 diff --git a/src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp b/src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp
 new file mode 100644
-index 0000000..3cf3bd8
+index 0000000..888e5b7
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp
-@@ -0,0 +1,1423 @@
+@@ -0,0 +1,1531 @@
 +// [Chainwing Xin2] 飞控集成｜在 PX4 工作队列中采集 uORB 与板间数据，调度双速率控制并发布执行器指令。
 +#include "can/BoardPackets.hpp"
 +#include "RslsDualRateCtrl.hpp"
@@ -1996,6 +2006,12 @@ index 0000000..3cf3bd8
 +    }
 +    const auto mode = _newSls.valid(selected.mode) ? selected.mode : fp::DefaultArchitecture;
 +    if (mode != selected.mode) { PX4_WARN("RSLS profile unavailable, using MODE 2"); }
++    // [Chainwing Xin2] 非 40099、越界或板号热改均不注册；无效参数即使数值回退也不能签发许可。
++    const auto role = parameter<int32_t>("RSLS_BOARD_ID", -1);
++    _followerEnabled = role == int32_t(_board) &&
++        rsls::FollowerGuard::applies(parameter<int32_t>("SYS_AUTOSTART", 0), role);
++    _profileValid = !selected.fallback && selected.mode == mode && role == int32_t(_board) &&
++        parameter<int32_t>("SYS_AUTOSTART", 0) == 40099;
 +    if (_tuning.mode != mode) {
 +        // Only called at startup or disarmed. Never mix the two FIR histories
 +        // or carry the previous slot phase into a different slow period.
@@ -2031,6 +2047,12 @@ index 0000000..3cf3bd8
 +    _tuning.yawLimitDeg = setting("RSLS_AIR_YAW_R", 10.f, 0.f, 25.f);
 +    _tuning.yawRollMixDeg = setting("RSLS_YAW_R_MIX", 0.f, -30.f, 30.f);
 +    _tuning.bankGuardDeg = setting("RSLS_TKF_BANK", 12.f, 0.f, 65.f);
++    // [Chainwing Xin2] 仅缩小参考，故障检测器保留原值与独立否决权。
++    const float bank = setting("RSLS_BANK_MAX", 40.f, 10.f, 45.f);
++    _tuning.maxBankDeg = rsls::bankCeiling(bank, parameter<int32_t>("FD_FAIL_R", 60));
++    if (_tuning.maxBankDeg < bank) { warnSetting("RSLS_BANK_MAX", bank, _tuning.maxBankDeg); }
++    _tuning.dutyPerSpeed = setting("RSLS_J_GUARD", .015f, 0.f, .02f);
++    _tuning.groundRateDeg = setting("RSLS_GND_RATE", 18.f, 5.f, 20.f);
 +    _tuning.airSlot = flag("RSLS_USE_AIRSLT", true);
 +    _tuning.voltageCompensation = flag("RSLS_BAT_COMP_EN", true);
 +    _tuning.sharedVoltage = flag("RSLS_BAT_C_MODE", false);
@@ -2431,7 +2453,9 @@ index 0000000..3cf3bd8
 +void RslsDualRateCtrl::updateAuthority(uint64_t now)
 +{
 +    bool powerPermit = true;
-+    const bool peer = !_board || (_masterArmed && !_localInhibit && (_freshMaster || net::controlled(_nav)));
++    // [Chainwing Xin2] 地面跟随需持续通过本地否决；离地后丢包由独立看门狗接管。
++    const bool peer = !_board || (_followerEnabled && _masterArmed && !_guard.inhibit &&
++        (_freshMaster || net::controlled(_nav)) && (!(_span.reference.flags & wire2::Ground) || !_followDenied.load()));
 +    const auto &r = _span.reference;
 +    if (_board) {
 +        const bool fresh = net::fresh(now, r.time, wire2::MaxAge);
@@ -2459,29 +2483,104 @@ index 0000000..3cf3bd8
 +    _denied.store(_authority.denied);
 +}
 +
++// [Chainwing Xin2] 只注册本机跟随模式，不替换任何 PX4 内置模式，不申请执行器或强制解锁。
++void RslsDualRateCtrl::unregisterFollower(uint64_t now)
++{
++    if (_checkId < 0) { return; }
++    unregister_ext_component_s request{};
++    request.timestamp = now;
++    strncpy(request.name, "RSLS CAN follower", sizeof(request.name)-1);
++    request.arming_check_id = _checkId;
++    request.mode_id = _externalMode;
++    request.mode_executor_id = -1;
++    _unregister.publish(request);
++    _checkId = _externalMode = -1;
++    _registrationId = 0;
++}
++
++void RslsDualRateCtrl::followerMode(uint64_t now, uint32_t denied)
++{
++    if (!_followerEnabled) { unregisterFollower(now); return; }
++    if (_checkId < 0) {
++        register_ext_component_reply_s reply{};
++        while (_registrationReply.update(&reply)) {
++            if (reply.success && _registrationId && reply.request_id == _registrationId &&
++                reply.arming_check_id >= 0 && reply.mode_id >= vehicle_status_s::NAVIGATION_STATE_EXTERNAL1 &&
++                reply.mode_id <= vehicle_status_s::NAVIGATION_STATE_EXTERNAL8 &&
++                strncmp(reply.name, "RSLS CAN follower", sizeof(reply.name)) == 0) {
++                _checkId = reply.arming_check_id;
++                _externalMode = reply.mode_id;
++                PX4_INFO("RSLS native follower mode %d", int(_externalMode));
++                break;
++            }
++        }
++        if (_checkId < 0 && !_armed.armed && (!_registrationId || now-_registrationId >= 1000000)) {
++            register_ext_component_request_s request{};
++            request.timestamp = request.request_id = now;
++            _registrationId = now;
++            strncpy(request.name, "RSLS CAN follower", sizeof(request.name)-1);
++            request.px4_ros2_api_version = register_ext_component_request_s::LATEST_PX4_ROS2_API_VERSION;
++            request.register_arming_check = request.register_mode = true;
++            _register.publish(request);
++        }
++        if (_checkId < 0) { return; }
++    }
++    arming_check_request_s check{};
++    if (_armingRequest.update(&check)) {
++        auto &reply = _armingReply;
++        reply.timestamp = now;
++        reply.request_id = check.request_id;
++        reply.registration_id = _checkId;
++        // [Chainwing Xin2] 已在空中的链路失效留给独立 Watchdog，不能切去需要本地 RC 的模式。
++        // 禁止新解锁与继续执行局部降级是两件事；锁、姿态及发布故障不可豁免。
++        constexpr unsigned linkOnly = rsls::FollowerGuard::Master | rsls::FollowerGuard::Reference |
++            rsls::FollowerGuard::Watchdog | rsls::FollowerGuard::MasterVeto;
++        reply.mode_req_prevent_arming = denied != 0;
++        reply.can_arm_and_run = !denied || (_armed.armed && !(denied & ~linkOnly));
++        reply.mode_req_angular_velocity = true;
++        reply.mode_req_attitude = true;
++        _reply.publish(reply);
++    }
++    if (!denied && _vehicle.system_id && !_armed.armed && _vehicle.nav_state != _externalMode &&
++        now-_lastMode >= 700000) {
++        vehicle_command_s cmd{};
++        cmd.timestamp = now;
++        cmd.command = vehicle_command_s::VEHICLE_CMD_SET_NAV_STATE;
++        cmd.param1 = _externalMode;
++        cmd.source_system = cmd.target_system = _vehicle.system_id;
++        cmd.source_component = cmd.target_component = _vehicle.component_id;
++        _commandPub.publish(cmd);
++        _lastMode = now;
++    }
++}
++
 +void RslsDualRateCtrl::followerArming(uint64_t now, bool newMaster)
 +{
-+	if (hardLock()) { _localInhibit = true; }
++    const auto &r = _span.reference;
++    const auto &flags = _masterMessage.flags;
++    const auto arch = _tuning.mode == fp::Architecture::Distributed ? wire2::Distributed : wire2::Central;
++    if (newMaster) { _masterArmed = flags.armed && flags.nav != net::Nav::Disabled; }
++    const bool reference = net::fresh(now, r.time, wire2::MaxAge) && r.q > 0.f;
++    const bool safety = _vehicle.safety_button_available && !_vehicle.safety_off;
++    const bool commander = _vehicle.system_id && net::fresh(now, _vehicle.timestamp, ArmedTimeout) &&
++        net::fresh(now, _armed.timestamp, ArmedTimeout);
++    const uint32_t deny = _guard.check({
++        _followerEnabled, _validSensor && net::fresh(now, _lastFastSample, GyroTimeout),
++        hardLock() || safety, _freshMaster && _masterMessage.board == 0, reference,
++        _profileValid && (r.flags & wire2::ArchitectureMask) == arch,
++        _watchdog.state() == rsls::WatchdogState::Normal && _links.ready() && !_links.alert(),
++        commander && _ioReady.load() && !_publishFault.load(),
++        flags.failsafe || (flags.armed && !_masterArmed), newMaster,
++        flags.armed, (r.flags & wire2::Armed) != 0, _armed.armed});
++    _followDenied.store(deny);
++    followerMode(now, deny);
 +
-+	if (newMaster) {
-+		_masterArmed = _masterMessage.flags.armed && _masterMessage.flags.nav != net::Nav::Disabled;
-+
-+		if (!_masterArmed) {
-+			_seenMasterDisarmed = true;
-+
-+			if (!hardLock()) { _localInhibit = false; }
-+		}
-+	}
-+
-+	if (!newMaster || !_seenMasterDisarmed || !_vehicle.system_id || hardLock()
-+	    || (_lastArmRequest && now - _lastArmRequest < 200000)) {
-+		return;
-+	}
-+
-+	// A fresh disarm flag is enforced by the output gate regardless of
-+	// Commander's reply. Arm is a regular request with local checks enabled.
-+	const bool wantArm = _masterArmed && !_localInhibit && _armed.ready_to_arm &&
-+			     !_masterMessage.flags.failsafe;
++    // [Chainwing Xin2] 失联不推断上锁。新鲜 C0 上锁立即撤输出，不等待 Commander 的应答。
++    if (!_followerEnabled || !newMaster || !commander || (_lastArmRequest && now-_lastArmRequest < 200000)) {
++        return;
++    }
++    const bool wantArm = !deny && _masterArmed && (r.flags & wire2::Armed) && _armed.ready_to_arm &&
++        _checkId >= 0 && _vehicle.nav_state == _externalMode;
 +
 +	if ((wantArm && !_armed.armed) || (!_masterArmed && _armed.armed)) {
 +		vehicle_command_s command{};
@@ -2716,6 +2815,10 @@ index 0000000..3cf3bd8
 +    motors.armed = _authority.motors_allowed;
 +    motors.pivotAllowed = _pivotAllowed;
 +    motors.ground = _ground;
++    // [Chainwing Xin2] 地面反馈直接取本机陀螺，低油门增推必须有真实接地与有效驾驶输入。
++    motors.yawRate = sensor.gyro[2];
++    motors.taxiAllowed = _takeoffInputs.landedValid && _takeoffInputs.landed && _takeoffInputs.throttleValid &&
++        _takeoffIntegral.phase() == rsls::TakeoffPhase::GroundRoll;
 +    if (_ground) {
 +        for (unsigned b=1; b<net::BoardCount; ++b) {
 +            const auto &node = _span.nodes[b];
@@ -2732,6 +2835,8 @@ index 0000000..3cf3bd8
 +    if (flying && available) {
 +        in.boards[fp::WireToMeasurement[0]] = {a[0], a[1], asDouble(sensor.gyro)};
 +        const auto ref = rsls::euler(_reference.attitude);
++        // [Chainwing Xin2] 两架构共用参考加积分上界，避免仅限制杆量、积分却能继续越界。
++        _outerPI.reserveBank(ref[0], rsls::radians(_tuning.maxBankDeg));
 +        in.rollReference = ref[0];
 +        in.pitchReference = ref[1];
 +        in.desiredRatesFrd = asDouble(_reference.gyro);
@@ -2783,6 +2888,8 @@ index 0000000..3cf3bd8
 +    } else if (flying) {
 +        ++_missedSamples;
 +    }
++    // [Chainwing Xin2] 只在空中组控正常且有可信空速时启用桨效保护。
++    motors.coordinated = _controllerActive && pitotValid(now) && !air.fallback;
 +    motors.voltage = _tuning.sharedVoltage ? _batteryFiltered : NAN;
 +    _motorResult = _motorMixer.step(motors, _tuning);
 +    for (unsigned i=0; i<fp::Motor.size(); ++i) { _group[fp::Motor[i]] = _motorResult.output[i]; }
@@ -2915,7 +3022,8 @@ index 0000000..3cf3bd8
 +                duty = _glide.step(duty, _lastMotor[j], w.glideThrottle, _watchdog.wingGlideMix(_phase),
 +                    _watchdog.state() == rsls::WatchdogState::Recovery, _watchdog.alpha());
 +            } else { _glide = {}; }
-+            const float upper = _ground && _collective > 0.f ? rsls::minValue(u, _motorMaximum) : _motorMaximum;
++            // [Chainwing Xin2] 原地与带油转向同样禁止本地电压补偿突破地面上限。
++            const float upper = _ground ? rsls::minValue(u, _motorMaximum) : _motorMaximum;
 +            motors.control[j] = _lastMotor[j] = clampValue(duty, 0.f, upper);
 +        }
 +    } else {
@@ -2977,12 +3085,18 @@ index 0000000..3cf3bd8
 +            (net::controlled(_nav) ? wire2::Controlled : 0) | (_controllerActive ? wire2::SolutionValid : 0) |
 +            // [Chainwing Xin2] 解锁与动力分开广播，无许可的翼板不能用总油门自行补位。
 +            (_groundLock ? wire2::GroundLock : 0) | (_authority.motors_allowed ? wire2::MotorPermit : 0);
++        // [Chainwing Xin2] 认证 C0 角色与架构。硬锁、假上锁、失效传感器均不形成有效上锁沿。
++        if (_profileValid && _validSensor && _ioReady.load() && !_publishFault.load() &&
++            !hardLock() && net::fresh(hrt_absolute_time(), _armed.timestamp, ArmedTimeout) &&
++            (!_armed.armed || _authority.armed)) {
++            r.flags |= _tuning.mode == fp::Architecture::Distributed ? wire2::Distributed : wire2::Central;
++        }
 +        r.calibration = static_cast<uint8_t>(_zeroCal.outgoing.command);
 +        wire2::references(fastFrames, r);
 +        for (unsigned b=1; b<net::BoardCount; ++b) {
 +            const auto &p = net::Layout[b];
 +            fastFrames.frames[fastFrames.count++] = wire2::command(b, slot, _group[p.servo0], _group[p.servo1],
-+                _group[p.motor0], _airFilter.data().invQSlow, _ground && _collective > 0.f);
++                _group[p.motor0], _airFilter.data().invQSlow, _ground);
 +        }
 +    } else {
 +        slot = _span.reference.time ? _span.reference.sequence : m.seq;
@@ -3145,6 +3259,8 @@ index 0000000..3cf3bd8
 +            _gyroRegistered = false;
 +            publishLocked(_lastFastSample, start);
 +        }
++        // [Chainwing Xin2] 正常退出还原注册槽，不残留第二个外部跟随模式。
++        unregisterFollower(start);
 +        _ioStop.store(true);
 +        if (_ioRunning.load()) { ScheduleDelayed(2000); return; }
 +        ScheduleClear();
@@ -3277,6 +3393,8 @@ index 0000000..3cf3bd8
 +	PX4_INFO("board %u | MODE %u | gyro callbacks %u | CAN I/O %s | TX drops %u",
 +		 _board, _activeMode.load(), _ticks.load(), _ioReady.load() ? "ready" : "unavailable", _txDrops.load());
 +    // [Chainwing Xin2] 无需改变既有 ULog 布局即可核查拒绝位图、供电和独立心跳。
++    // [Chainwing Xin2] 拒绝位含义见 FollowerGuard::Reason，避免热路径刷屏。
++    if (_board) { PX4_INFO("follower_deny=0x%x", _followDenied.load()); }
 +    PX4_INFO("deny=0x%x battery_valid=%u output_seq=%u timeouts=%u latched=%u",
 +             _denied.load(), unsigned(_batteryValid.load()), _published.load() >> 1,
 +             _timeouts.load(), unsigned(_publishFault.load()));
@@ -3300,10 +3418,10 @@ index 0000000..3cf3bd8
 +}
 diff --git a/src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp b/src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp
 new file mode 100644
-index 0000000..6377593
+index 0000000..93cd262
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,260 @@
 +// [Chainwing Xin2] 飞控集成｜声明模块生命周期、订阅和通信状态，连接 PX4 工作队列与控制核心。
 +#pragma once
 +
@@ -3311,6 +3429,13 @@ index 0000000..6377593
 +#include "can/PeerLinkMonitor.hpp"
 +#include "core/rsls_core.hpp"
 +#include "core/ControlGuard.hpp"
++// [Chainwing Xin2] 原生外部模式与健康应答是翼板控制器的一部分。
++#include "core/FollowerGuard.hpp"
++#include <uORB/topics/arming_check_reply.h>
++#include <uORB/topics/arming_check_request.h>
++#include <uORB/topics/register_ext_component_request.h>
++#include <uORB/topics/register_ext_component_reply.h>
++#include <uORB/topics/unregister_ext_component.h>
 +#include "core/AirBaroVelocity.hpp"
 +#include "core/Xin1Control.hpp"
 +#include "core/ZeroCalWire.hpp"
@@ -3373,6 +3498,8 @@ index 0000000..6377593
 +    void updateReference(const rsls::Sensor &sensor, uint64_t now, bool slow);
 +    void updateLinks(uint64_t now);
 +    void updateBattery(uint64_t sample);
++    void followerMode(uint64_t now, uint32_t denied);
++    void unregisterFollower(uint64_t now);
 +    void followerArming(uint64_t now, bool newMaster);
 +    void sendSlow(const rsls::Sensor &sensor);
 +    void publishLocked(uint64_t sample, uint64_t now);
@@ -3489,7 +3616,18 @@ index 0000000..6377593
 +    uint8_t _seq{}, _lastWingSeq{}, _velocityObservationMask{}, _phase{};
 +    uint16_t _satMask{};
 +    uint64_t _lastBatteryWarning{};
-+    bool _haveWingSeq{}, _masterArmed{}, _seenMasterDisarmed{}, _localInhibit{}, _freshMaster{};
++    // [Chainwing Xin2] 应答含五个事件槽，驻实例，不压工作队列栈。
++    bool _haveWingSeq{}, _masterArmed{}, _freshMaster{}, _followerEnabled{}, _profileValid{};
++    rsls::FollowerGuard _guard{};
++    px4::atomic<unsigned> _followDenied{rsls::FollowerGuard::Scope};
++    uint64_t _registrationId{}, _lastMode{};
++    int8_t _externalMode{-1}, _checkId{-1};
++    arming_check_reply_s _armingReply{};
++    uORB::Subscription _registrationReply{ORB_ID(register_ext_component_reply)};
++    uORB::Subscription _armingRequest{ORB_ID(arming_check_request)};
++    uORB::Publication<register_ext_component_request_s> _register{ORB_ID(register_ext_component_request)};
++    uORB::Publication<unregister_ext_component_s> _unregister{ORB_ID(unregister_ext_component)};
++    uORB::Publication<arming_check_reply_s> _reply{ORB_ID(arming_check_reply)};
 +    bool _gyroRegistered{}, _validSensor{}, _ground{}, _groundLock{}, _inFlight{}, _controllerActive{}, _airSlotValid{};
 +    bool _softwareGroundLock{};
 +    float _throttleMaximum{1.f}, _motorMaximum{1.f};
@@ -4945,10 +5083,10 @@ index 0000000..08582c4
 +} // namespace rsls::can::span
 diff --git a/src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp b/src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp
 new file mode 100644
-index 0000000..9743ac4
+index 0000000..42037c9
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,244 @@
 +// [Chainwing Xin2] 板间协议｜声明全翼展标识、消息类型和载荷接口，约束各板对帧的解释。
 +#pragma once
 +
@@ -5059,7 +5197,9 @@ index 0000000..9743ac4
 +
 +// [Chainwing Xin2] 在现有 CRC 覆盖字节内分开地面动力就绪与总许可，不占用解锁位。
 +enum Flag : uint8_t {
-+    Armed = 1, Ground = 2, Controlled = 4, SolutionValid = 8, GroundLock = 16, MotorPermit = 32
++    Armed = 1, Ground = 2, Controlled = 4, SolutionValid = 8, GroundLock = 16, MotorPermit = 32,
++    // [Chainwing Xin2] 仅完整重组且源板为 C0 的参考携带架构。00 保留为无效，拒绝旧版混装。
++    Central = 64, Distributed = 128, ArchitectureMask = Central | Distributed
 +};
 +enum Health : uint8_t { SensorValid = 1, LowVoltage = 2, MotorReady = 4 };
 +
@@ -6140,10 +6280,10 @@ index 0000000..fdc3455
 +} // namespace rsls
 diff --git a/src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp b/src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp
 new file mode 100644
-index 0000000..6502a85
+index 0000000..41a4601
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,521 @@
 +// [Chainwing Xin2] 核心控制律｜处理空速滤波、地面转向与电机混控，将飞行需求转换为输出。
 +#include "FlightLogic.hpp"
 +
@@ -6292,35 +6432,44 @@ index 0000000..6502a85
 +        const float yaw = rsls::clampValue(sane(in.yaw), -1.f, 1.f);
 +        const float target = copySign(rsls::maxValue(0.f, std::fabs(yaw)-cfg.groundDeadzone) /
 +                                          (1.f-cfg.groundDeadzone), yaw);
-+        if (target == 0.f) {
-+            groundYaw_ = 0.f;
-+            turnSign_ = 0;
-+            flexIntegral_.fill(0.f);
-+            flexScale_.fill(1.f);
-+        } else {
-+            const float amplitude = rsls::maxValue(std::fabs(target),std::fabs(groundYaw_));
-+            groundYaw_ = slew(groundYaw_, target, Dt*amplitude/.4f);
-+        }
++        // [Chainwing Xin2] 有限速率指令。中立仅在刚结束的转向窗口内允许制动，撤销许可立即清零。
++        if (target != 0.f) { brakeTime_ = 1.2f; }
++        else { brakeTime_ = maxValue(0.f, brakeTime_ - Dt); }
++        const float centerRate = sane(in.yawRate);
++        const float limit = cfg.groundRateDeg * .01745329252f;
++        const float error = target*limit - centerRate;
++        const bool brake = target == 0.f && brakeTime_ > 0.f && std::fabs(centerRate) > .025f;
++        const float wantedYaw = target != 0.f || brake ? clampValue(error / .115f, -1.f, 1.f) : 0.f;
++        // [Chainwing Xin2] 加推限斜率，过速先卸载旧侧，再逐步建立反向力矩。
++        const bool reversing = wantedYaw*groundYaw_ < 0.f;
++        const bool unloading = reversing || std::fabs(wantedYaw) < std::fabs(groundYaw_);
++        groundYaw_ = wantedYaw == 0.f ? 0.f : slew(groundYaw_, reversing ? 0.f : wantedYaw,
++                                                   Dt / (unloading ? .08f : .38f));
 +        const int direction = (groundYaw_ > 0.f) - (groundYaw_ < 0.f);
-+        if (turnSign_ != direction) {
++        if (!direction) {
 +            flexIntegral_.fill(0.f);
 +            flexScale_.fill(1.f);
-+            turnSign_ = direction;
 +        }
 +        const unsigned left = 0, right = 3;
-+        const unsigned side = (c == 0.f ? direction > 0 : direction < 0) ? left : right;
-+        // A simultaneous throttle and steering step previously created the largest
-+        // root-hinge load before the rotor and gyro feedback could respond.
++        const unsigned side = direction > 0 ? left : right;
 +        groundCollective_ = direction && c > groundCollective_ ?
-+            rsls::minValue(c, groundCollective_ + Dt*c/.35f) : c;
++            minValue(c, groundCollective_ + Dt*c/.35f) : c;
 +        result.output.fill(groundCollective_);
 +        if (direction != 0) {
 +            constexpr rsls::Array<unsigned, 6> owner{0,1,2,0,3,4};
 +            const float a = std::fabs(groundYaw_);
++            // [Chainwing Xin2] 高油门只减内侧。低油门把推力移向长力臂外桨，避免 C0 只加速不转向。
++            // 无原地许可时，增推权重从零光滑建立；未确认接地、缺本翼反馈时不增推。
++            const float ramp = clampValue(c/.04f, 0.f, 1.f);
++            const float taper = clampValue((.19f-c)/.10f, 0.f, 1.f);
++            const float consent = in.pivotAllowed ? 1.f : (in.taxiAllowed ? ramp*ramp*(3.f-2.f*ramp) : 0.f);
++            const float boost = in.wingRateMask == 0x0f ? consent*taper*taper*(3.f-2.f*taper) : 0.f;
++            constexpr rsls::Array<float,3> arm{.06f,.32f,2.2f};
 +            for (unsigned k = 0; k < 3; ++k) {
-+                const unsigned i = side+k;
-+                result.output[i] = c == 0.f ? cfg.groundMax*a*cfg.groundWeights[k] :
-+                                                  groundCollective_*(1.f-a*cfg.groundWeights[k]);
++                const float fraction = minValue(1.f, arm[k]*cfg.groundWeights[k]);
++                const float ceiling = minValue(.24f, cfg.groundMax)*fraction;
++                result.output[side+k] += boost*a*maxValue(0.f, ceiling-groundCollective_);
++                result.output[right-side+k] *= 1.f-a*cfg.groundWeights[k];
 +            }
 +            for (unsigned i = 0; i < result.output.size(); ++i) {
 +                const unsigned board = owner[i];
@@ -6360,16 +6509,31 @@ index 0000000..6502a85
 +        for (float u : delta) { minimum = rsls::minValue(minimum, u); maximum = rsls::maxValue(maximum, u); }
 +        const float highSpeedFactor = rsls::clampValue((cfg.liftHighSpeed-in.slowSpeed) /
 +                                               rsls::maxValue(1.f, cfg.liftHighSpeed-cfg.liftLowSpeed), 0.f, 1.f);
-+        result.lift = rsls::minValue(rsls::maxValue(0.f, cfg.idle-throttle-minimum), cfg.lift*highSpeedFactor);
-+        const float base = rsls::minValue(1.f, throttle + result.lift);
++        // [Chainwing Xin2] 低占空比、大前进比时，增大转速会先增加阻力。将差动两端移到正斜率区。
++        // 仅用已有空中抬升预算，预算不足优先等比缩差动，绝不把负增益当阻尼。
++        const float budget = cfg.lift*highSpeedFactor;
++        float floor = cfg.idle;
++        float reserve = 0.f;
++        const bool guard = in.coordinated && cfg.dutyPerSpeed > 0.f;
++        if (guard) {
++            floor = maxValue(floor, cfg.dutyPerSpeed*clampValue(sane(in.slowSpeed), 0.f, 30.f));
++            reserve = minValue(.025f, cfg.differenceLimit);
++        }
++        const float permission = guard ? clampValue(c/.07f, 0.f, 1.f) : 1.f;
++        result.lift = minValue(maxValue(0.f, floor-throttle+maxValue(reserve, -minimum)), budget*permission);
++        const float base = minValue(1.f, throttle + result.lift);
 +        if (maximum > 1.f-base) { result.differentialScale = (1.f-base) / maximum; }
++        if (guard && minimum < 0.f) {
++            result.differentialScale = minValue(result.differentialScale, maxValue(0.f, base-floor)/(-minimum));
++        }
 +        for (unsigned i = 0; i < delta.size(); ++i) {
 +            result.output[i] = rsls::clampValue(base + result.differentialScale*delta[i], cfg.idle, 1.f);
 +        }
 +    }
 +    const float k = voltageScale(in.voltage, cfg.voltageCompensation);
 +    for (float &u : result.output) {
-+        const float upper = in.ground && c > 0.f ? u : 1.f;
++        // [Chainwing Xin2] 含原地转向在内，地面不允许电压补偿突破差动上界。
++        const float upper = in.ground ? u : 1.f;
 +        u = rsls::clampValue(k*u, 0.f, upper);
 +    }
 +    return result;
@@ -6380,6 +6544,8 @@ index 0000000..6502a85
 +{
 +    if (hold) { return; }
 +    eta[0] = rsls::clampValue(eta[0] + step*(p.rollKi*error[0] - p.rollKaw*gap[0]), -p.rollEtaMax, p.rollEtaMax);
++    // [Chainwing Xin2] 同一慢拍限制积分增量，避免参考已饱和时经总线再次跨过坡度上界。
++    eta[0] = clampValue(eta[0], rollMin, rollMax);
 +    eta[1] = rsls::clampValue(eta[1] + step*(p.pitchKi*error[1] - p.pitchKaw*gap[1]), -p.pitchEtaMax, p.pitchEtaMax);
 +}
 +
@@ -6641,10 +6807,10 @@ index 0000000..6502a85
 +} // namespace rsls
 diff --git a/src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp b/src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp
 new file mode 100644
-index 0000000..84869f1
+index 0000000..8f8a672
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,175 @@
 +// [Chainwing Xin2] 核心控制律｜定义飞行调节参数、观测历史和混控输入输出，供控制核心调用。
 +#pragma once
 +
@@ -6668,9 +6834,17 @@ index 0000000..84869f1
 +    // also predicts load over the measured rotor unloading time constant.
 +    float flexRateGain{.5f}, flexAngleGain{18.f};
 +    float flexRateDeadzone{.00872665f}, flexAngleDeadzone{.00069813f};
++    // [Chainwing Xin2] 空中正斜率边界、坡度包线和地面偏航目标，独立于冻结矩阵。
++    float dutyPerSpeed{.015f}, maxBankDeg{40.f}, groundRateDeg{18.f};
 +    float bankGuardDeg{12.f}, yawLimitDeg{10.f}, yawRollMixDeg{};
 +    bool airSlot{true}, voltageCompensation{true}, sharedVoltage{};
 +};
++
++// [Chainwing Xin2] FD_FAIL_R=0 代表禁用检测，仍保留本机参考上限。
++inline float bankCeiling(float requested, int32_t failure) noexcept
++{
++    return failure > 0 ? minValue(requested, maxValue(0.f, float(failure)-15.f)) : requested;
++}
 +
 +struct AirData {
 +    float fast{15.f}, slow{15.f}, qScale{1.f}, qSlow{135.5625f}, invQSlow{1.f/135.5625f}, fyNorm{};
@@ -6711,6 +6885,9 @@ index 0000000..84869f1
 +    float collective{}, yaw{}, slowSpeed{}, voltage{22.2f};
 +    // [Chainwing Xin2] 零总油门差动必须由独立操作显式批准。
 +    bool armed{}, ground{}, pivotAllowed{};
++    // [Chainwing Xin2] 限制增推仅在已确认接地或空中组控有效的对应分支生效。
++    bool taxiAllowed{}, coordinated{};
++    float yawRate{};
 +    uint8_t wingRateMask{0x0f};
 +    rsls::Array<float, 4> relativeYawRates{}; // F1, F2, R1, R2 relative to time-aligned C0
 +    rsls::Array<float, 6> difference{}; // GZ motor order
@@ -6733,8 +6910,8 @@ index 0000000..84869f1
 +    void reset() noexcept;
 +
 +private:
-+    float groundYaw_{}, groundCollective_{};
-+    int turnSign_{};
++    // [Chainwing Xin2] 只在实际打过方向后短时允许松杆反向阻尼。
++    float groundYaw_{}, groundCollective_{}, brakeTime_{};
 +    rsls::Array<float, 4> flexIntegral_{};
 +    rsls::Array<float, 4> flexScale_{1.f,1.f,1.f,1.f};
 +};
@@ -6744,6 +6921,14 @@ index 0000000..84869f1
 +struct OuterPI
 +{
 +    rsls::Array<float, 2> eta{};
++    // [Chainwing Xin2] 仅整机调度器提供余量，纯矩阵对拍沿用机型积分界。
++    float rollMin{-4.f}, rollMax{4.f};
++    void reserveBank(float reference, float bound) noexcept
++    {
++        rollMin = minValue(0.f, -bound-reference);
++        rollMax = maxValue(0.f, bound-reference);
++        eta[0] = clampValue(eta[0], rollMin, rollMax);
++    }
 +    void update(const profiles::NewProfile &profile, const rsls::Array<float, 2> &error,
 +                const rsls::Array<float, 2> &physicalGap, bool hold, float step = profiles::SlowStep) noexcept;
 +};
@@ -6800,6 +6985,65 @@ index 0000000..84869f1
 +    rsls::Array<float, 2> gap_{};
 +};
 +
++} // namespace rsls
+diff --git a/src/modules/rsls_dualrate_ctrl/core/FollowerGuard.hpp b/src/modules/rsls_dualrate_ctrl/core/FollowerGuard.hpp
+new file mode 100644
+index 0000000..ec177a9
+--- /dev/null
++++ b/src/modules/rsls_dualrate_ctrl/core/FollowerGuard.hpp
+@@ -0,0 +1,53 @@
++// [Chainwing Xin2] 跟随预检与解锁沿。仅核准发给 Commander 的普通请求，不代替 Commander。
++#pragma once
++#include "Platform.hpp"
++namespace rsls {
++
++struct FollowerGuard {
++    enum Reason : uint32_t {
++        Scope = 1, Sensors = 2, Locked = 4, Master = 8, Reference = 16,
++        Architecture = 32, Watchdog = 64, Inhibit = 128, DisarmEdge = 256, Local = 512,
++        MasterVeto = 1024
++    };
++    struct Input {
++        bool enabled, sensors, locked, master, reference, architecture, normal, local, masterVeto;
++        bool newMaster, masterArmed, referenceArmed, armed;
++    };
++    bool seenDisarmed{}, inhibit{}, wasArmed{};
++
++    static constexpr bool applies(int32_t airframe, int32_t board)
++    {
++        return airframe == 40099 && board >= 1 && board <= 4;
++    }
++
++    uint32_t check(const Input &i)
++    {
++        uint32_t deny{};
++        const auto reject = [&deny](bool condition, Reason reason) { if (condition) { deny |= reason; } };
++        reject(!i.enabled, Scope);
++        reject(!i.sensors, Sensors);
++        reject(i.locked, Locked);
++        reject(!i.master, Master);
++        reject(!i.reference, Reference);
++        reject(!i.architecture, Architecture);
++        reject(!i.normal, Watchdog);
++        reject(!i.local, Local);
++        reject(i.masterVeto, MasterVeto);
++
++        // [Chainwing Xin2] 失联不伪造 C0 上锁；本地上锁、拒绝或硬锁后不得跟随旧高电平重启。
++        // 心跳和参考在不同帧上到达。等待成对的上锁证据，允许两帧解锁沿短时错开。
++        if (i.locked || (wasArmed && !i.armed) || (!i.armed && deny)) {
++            inhibit = true;
++            seenDisarmed = false;
++        }
++        if (!deny && i.newMaster && !i.masterArmed && !i.referenceArmed && !i.armed) {
++            inhibit = false;
++            seenDisarmed = true;
++        }
++        wasArmed = i.armed;
++        reject(inhibit, Inhibit);
++        reject(!seenDisarmed, DisarmEdge);
++        return deny;
++    }
++};
 +} // namespace rsls
 diff --git a/src/modules/rsls_dualrate_ctrl/core/Platform.hpp b/src/modules/rsls_dualrate_ctrl/core/Platform.hpp
 new file mode 100644
@@ -11141,10 +11385,10 @@ index 0000000..887eb7b
 +} // namespace rsls::profiles
 diff --git a/src/modules/rsls_dualrate_ctrl/core/ref_generator.cpp b/src/modules/rsls_dualrate_ctrl/core/ref_generator.cpp
 new file mode 100644
-index 0000000..d352ed8
+index 0000000..1274321
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/core/ref_generator.cpp
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,76 @@
 +// [Chainwing Xin2] 核心控制律｜按速度与加速度约束整形参考量，向控制环提供连续指令。
 +#include "rsls_core.hpp"
 +
@@ -11188,8 +11432,9 @@ index 0000000..d352ed8
 +        r.gyro = {radians(90.f)*p.roll, radians(60.f)*p.pitch, radians(45.f)*p.yaw};
 +    } else {
 +        const Real phase = p.ground || p.takeoffPhase == TakeoffPhase::RotateClimb ? 1 : p.runwayWeight;
-+        const Real bankLimit = radians(Real(profiles::MaxBankDeg) +
-+                                      phase * (Real(cfg.bankGuardDeg) - Real(profiles::MaxBankDeg)));
++        // [Chainwing Xin2] 小杆量延续旧标度，旋转、释放和切模式初值均不得跨越故障裕度。
++        const Real bankLimit = radians(Real(cfg.maxBankDeg) + phase *
++            (minValue(Real(cfg.bankGuardDeg), Real(cfg.maxBankDeg))-Real(cfg.maxBankDeg)));
 +        const Real yaw = p.ground ? Real(0) : p.yaw;
 +        const Real bank = p.ground ? Real(0) :
 +            clampValue(radians(profiles::MaxBankDeg)*p.roll + radians(cfg.yawRollMixDeg)*yaw, -bankLimit, bankLimit);
@@ -11200,6 +11445,10 @@ index 0000000..d352ed8
 +        const Real pitchStick = p.ground ? Real(0) : p.pitch;
 +        const Real pitchTarget = baseline + radians(12.f)*pitchStick;
 +        shape(bank, roll_, rollRate_, radians(26.f), radians(240.f), profiles::slowStep(cfg.mode));
++        if (std::fabs(roll_) > bankLimit) {
++            roll_ = clampValue(roll_, -bankLimit, bankLimit);
++            if (rollRate_*roll_ >= 0) { rollRate_ = 0; }
++        }
 +        shape(pitchTarget, pitch_, pitchRate_, radians(10.f), radians(120.f), profiles::slowStep(cfg.mode));
 +        const Real coordinated = p.ground ? Real(0) :
 +            clampValue(Real(profiles::Gravity)*std::tan(roll_)*std::cos(pitch_) /
@@ -11514,10 +11763,10 @@ index 0000000..6c74683
 +            4: {<<: *wing, title: R2}
 diff --git a/src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c b/src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c
 new file mode 100644
-index 0000000..b88e305
+index 0000000..9fbc924
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c
-@@ -0,0 +1,556 @@
+@@ -0,0 +1,588 @@
 +// [Chainwing Xin2] 参数接口｜向 PX4 注册 RSLS 参数和默认值，供双速率控制器读取。
 +#include <px4_platform_common/param.h>
 +
@@ -11652,7 +11901,7 @@ index 0000000..b88e305
 +PARAM_DEFINE_INT32(RSLS_GND_PIVOT, 0);
 +
 +/**
-+ * Zero throttle ground turn duty limit.
++ * Low-throttle steering boost ceiling, also capped at 0.24.
 + *
 + * @group RSLS
 + */
@@ -12074,6 +12323,38 @@ index 0000000..b88e305
 + * @group RSLS
 + */
 +PARAM_DEFINE_INT32(RSLS_CAN_MODE, 0);
++
++// [Chainwing Xin2] 首飞参考坡度、桨效正斜率下界和地面转向目标，均在上锁状态加载。
++/**
++ * Stabilized bank limit, also bounded by enabled FD_FAIL_R minus 15 deg.
++ *
++ * @unit deg
++ * @min 10
++ * @max 45
++ * @group RSLS
++ */
++PARAM_DEFINE_FLOAT(RSLS_BANK_MAX, 40.f);
++
++/**
++ * Minimum duty per m/s for positive incremental thrust in coordinated flight.
++ *
++ * Zero selects the legacy allocator. Does not bypass the Airmode lift budget.
++ * @min 0
++ * @max 0.02
++ * @decimal 4
++ * @group RSLS
++ */
++PARAM_DEFINE_FLOAT(RSLS_J_GUARD, .015f);
++
++/**
++ * Full-stick ground yaw rate demand.
++ *
++ * @unit deg/s
++ * @min 5
++ * @max 20
++ * @group RSLS
++ */
++PARAM_DEFINE_FLOAT(RSLS_GND_RATE, 18.f);
 diff --git a/src/modules/rsls_dualrate_ctrl/test/test_architecture.cpp b/src/modules/rsls_dualrate_ctrl/test/test_architecture.cpp
 new file mode 100644
 index 0000000..38866c3
@@ -12353,7 +12634,7 @@ index 0000000..5f29b0b
 +}
 diff --git a/src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp b/src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp
 new file mode 100644
-index 0000000..2757fee
+index 0000000..4f33758
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp
 @@ -0,0 +1,289 @@
@@ -12389,12 +12670,12 @@ index 0000000..2757fee
 +    d.yaw = .18f;
 +    check(mix.step(d,cfg).output == rsls::Array<float,6>{}, "ground yaw deadzone");
 +    d.yaw = 1.f;
-+    // [Chainwing Xin2] 上锁许可缺失时满偏航也必须静止，显式许可后仍检验旧滑跑曲线。
++    // [Chainwing Xin2] 零油门必须授权。优先长力臂，地面前摆抑制仍只能削减。
 +    check(mix.step(d,cfg).output == rsls::Array<float,6>{}, "no default pivot");
 +    d.pivotAllowed = true;
 +    for (int i=0; i<160; ++i) { mix.step(d,cfg); }
 +    const auto right = mix.step(d,cfg).output;
-+    check(std::abs(right[0]-cfg.groundMax)<1.e-6f && right[0] > right[1] && right[1] > right[2] &&
++    check(right[0] > 0.f && right[0] < right[1] && right[1] < right[2] && right[2] <= .24f &&
 +        right[3] == 0.f && right[4] == 0.f && right[5] == 0.f, "ground three-motor direction");
 +    d.relativeYawRates[0] = 2.f;
 +    const auto limited = mix.step(d,cfg).output;
@@ -12648,10 +12929,10 @@ index 0000000..2757fee
 +}
 diff --git a/src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp b/src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp
 new file mode 100644
-index 0000000..c1a2ab0
+index 0000000..e98f1d3
 --- /dev/null
 +++ b/src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,102 @@
 +// [Chainwing Xin2] 主机测试｜检查全翼展 CAN 帧及载荷的一致性，验证收发两端的协议约定。
 +#include "can/DualCanTransport.hpp"
 +
@@ -12675,7 +12956,8 @@ index 0000000..c1a2ab0
 +    r.sequence = n;
 +    r.roll = .2f; r.pitch = -.1f; r.q = .62f;
 +    r.rates = {.7f,-.4f,.1f};
-+    r.flags = s::Armed | s::SolutionValid;
++    // [Chainwing Xin2] 架构位随配对帧完整传递，非 C0 源地址不能刷新参考。
++    r.flags = s::Armed | s::SolutionValid | s::Distributed;
 +    Batch frames{};
 +    s::references(frames,r);
 +    require(frames.count == 2);
@@ -12684,6 +12966,10 @@ index 0000000..c1a2ab0
 +    require(rx.snapshot().reference.time == 0);
 +    require(rx.ingest(frames.frames[0],1,1,3300));
 +    require(close(rx.snapshot().reference.q,r.q));
++    require((rx.snapshot().reference.flags & s::ArchitectureMask) == s::Distributed);
++    auto foreign = frames.frames[1];
++    foreign.id |= (2u<<19);
++    require(!rx.ingest(foreign,1,1,3350) && rx.snapshot().reference.time == 3300);
 +    for (unsigned i=0; i<3; ++i) { require(close(rx.snapshot().reference.rates[i],r.rates[i],.0003f)); }
 +    require(!rx.ingest(frames.frames[0],0,1,3400));
 +    require(rx.snapshot().duplicates == 1 && rx.snapshot().laneTime[0][0] == 3400);
@@ -13217,6 +13503,180 @@ index 0000000..4631b18
 +    }
 +    microseconds();
 +    pitotMonitor();
++    return 0;
++}
+diff --git a/src/modules/rsls_dualrate_ctrl/test/test_v3.cpp b/src/modules/rsls_dualrate_ctrl/test/test_v3.cpp
+new file mode 100644
+index 0000000..837f638
+--- /dev/null
++++ b/src/modules/rsls_dualrate_ctrl/test/test_v3.cpp
+@@ -0,0 +1,168 @@
++// [Chainwing Xin2] 主机直接调用生产预检、参考整形与分配器；不伪造 Commander 成功。
++#include "core/FollowerGuard.hpp"
++#include "core/rsls_core.hpp"
++#include <cmath>
++#include <cstring>
++#include <stdexcept>
++
++using namespace rsls;
++static void check(bool ok, const char *why)
++{
++    if (!ok) { throw std::runtime_error(why); }
++}
++
++static void follower()
++{
++    using G = FollowerGuard;
++    for (int i = -1; i <= 5; ++i) {
++        check(G::applies(40099,i) == (i >= 1 && i <= 4) && !G::applies(40098,i), "airframe and role");
++    }
++    G::Input ok{true,true,false,true,true,true,true,true,false,true,false,false,false};
++    for (unsigned reason = 1; reason <= G::MasterVeto; reason <<= 1) {
++        if (reason == G::Inhibit || reason == G::DisarmEdge) { continue; }
++        auto bad = ok;
++        G g{};
++        check(!g.check(ok), "fresh disarm");
++        if (reason == G::Scope) { bad.enabled = false; }
++        if (reason == G::Locked) { bad.locked = true; }
++        if (reason == G::Sensors) { bad.sensors = false; }
++        if (reason == G::Master) { bad.master = false; }
++        if (reason == G::Reference) { bad.reference = false; }
++        if (reason == G::Architecture) { bad.architecture = false; }
++        if (reason == G::Watchdog) { bad.normal = false; }
++        if (reason == G::Local) { bad.local = false; }
++        if (reason == G::MasterVeto) { bad.masterVeto = true; }
++        check(g.check(bad) & reason, "veto reason missing");
++        auto high = ok;
++        high.masterArmed = high.referenceArmed = true;
++        check(g.check(high) & G::DisarmEdge, "hot join after veto");
++        check(!g.check(ok) && !g.check(high), "deliberate rearm");
++        high.armed = true;
++        check(!g.check(high), "steady armed");
++        high.armed = false;
++        check(g.check(high) & G::Inhibit, "local disarm must latch");
++    }
++}
++
++static void taxi()
++{
++    FlightTuning t{};
++    MotorDemand m{};
++    m.armed = m.ground = m.taxiAllowed = true;
++    m.yaw = 1.f;
++    MotorMixer mixer;
++    const auto zero = Array<float,6>{};
++    check(mixer.step(m,t).output == zero, "no high channel");
++    m.collective = .00001f;
++    for (int i=0; i<180; ++i) { mixer.step(m,t); }
++    check(mixer.step(m,t).output[2] < .000011f, "zero continuity");
++    mixer.reset();
++    m.collective = .046f;
++    auto first = mixer.step(m,t).output;
++    for (int i=0; i<160; ++i) { mixer.step(m,t); }
++    auto out = mixer.step(m,t).output;
++    check(first[2] < .003f && out[2] > m.collective && out[5] < m.collective, "boost and cut");
++    m.yawRate = .5f;
++    for (int i=0; i<180; ++i) { mixer.step(m,t); }
++    check(mixer.step(m,t).output[5] > m.collective, "overspeed damping");
++    m.yaw = m.collective = 0.f;
++    check(mixer.step(m,t).output == zero, "throttle cut");
++    m.pivotAllowed = true;
++    check(mixer.step(m,t).output == zero, "no unsolicited braking");
++    m.yaw = 1.f;
++    m.yawRate = 0.f;
++    for (int i=0; i<160; ++i) { mixer.step(m,t); }
++    m.yaw = 0.f;
++    m.yawRate = .2f;
++    for (int i=0; i<170; ++i) { mixer.step(m,t); }
++    out = mixer.step(m,t).output;
++    check(out[5] > 0 && out[5] <= t.groundMax && out[2] == 0.f, "release counter-moment");
++    m.pivotAllowed = false;
++    check(mixer.step(m,t).output == zero, "CH7 revoked while braking");
++    m.pivotAllowed = true;
++    m.yaw = -1.f;
++    m.wingRateMask = 7;
++    for (int i=0; i<160; ++i) { mixer.step(m,t); }
++    check(mixer.step(m,t).output == zero, "missing flex signal");
++    m.armed = false;
++    check(mixer.step(m,t).output == zero, "lockdown");
++}
++
++static void envelope()
++{
++    check(bankCeiling(40,60)==40 && bankCeiling(40,45)==30 && bankCeiling(40,0)==40 &&
++          bankCeiling(40,12)==0, "failure margin");
++    FlightTuning t{};
++    // [Chainwing Xin2] 上一拍已有积分、当前拍继续向外积分都必须留在上界内。
++    OuterPI pi{};
++    pi.eta[0] = .08f;
++    pi.reserveBank(.7f,.7f);
++    check(pi.eta[0] == 0.f, "old integral outside limit");
++    pi.update(profiles::RearWing,{1.f,0.f},{},false);
++    check(pi.eta[0] <= 0.f, "new integral outside limit");
++    Sensor sensor{};
++    Pilot pilot{};
++    pilot.mode = Mode::Stabilized;
++    pilot.armed = true;
++    pilot.ground = false;
++    pilot.takeoffPhase = TakeoffPhase::Active;
++    pilot.speed = 15.f;
++    for (auto mode : {profiles::Architecture::Central, profiles::Architecture::Distributed}) {
++        t.mode = mode;
++        RefGenerator g;
++        for (float sign : {-1.f,1.f}) {
++            sensor.attitude = rotation(sign*radians(57.f),0,0);
++            pilot.roll = sign;
++            float bank{};
++            for (int i=0; i<1000; ++i) {
++                const auto r = g.update(pilot,sensor,t);
++                bank = euler(r.attitude)[0];
++                check(std::fabs(bank) <= radians(40.f)+1.e-6f, "shaped angle");
++            }
++            check(std::fabs(bank-sign*radians(40.f)) < 1.e-5f, "attainable bank");
++        }
++    }
++}
++
++static void thrust()
++{
++    FlightTuning t{};
++    MotorMixer mix;
++    MotorDemand m{};
++    m.armed = m.coordinated = true;
++    m.collective = .09f;
++    m.slowSpeed = 15.f;
++    m.difference[0] = -.20f;
++    m.difference[3] = .20f;
++    const auto a = mix.step(m,t);
++    check(a.lift <= t.lift && a.differentialScale > 0 && a.differentialScale < 1, "limited headroom");
++    check(a.output[0] >= t.dutyPerSpeed*m.slowSpeed-1.e-6f && a.output[0] < a.output[3], "positive slope");
++    t.lift = 0.f;
++    auto b = mix.step(m,t);
++    check(b.differentialScale==0.f && b.output[0]==b.output[3], "no inverted gain");
++    m.collective = .36f;
++    m.difference[0] = -.01f;
++    m.difference[3] = .01f;
++    const auto nominal = mix.step(m,t);
++    t.dutyPerSpeed = 0.f;
++    check(nominal.output == mix.step(m,t).output, "cruise unchanged");
++    // [Chainwing Xin2] 高速退抬升、解锁否决与旧分配器开关互不覆盖。
++    t.dutyPerSpeed = .015f;
++    t.lift = .22f;
++    m.slowSpeed = t.liftHighSpeed;
++    m.collective = .12f;
++    check(mix.step(m,t).lift == 0.f, "high speed fade-out");
++    m.armed = false;
++    check(mix.step(m,t).output == Array<float,6>{}, "inhibited");
++}
++
++int main(int argc, char **argv)
++{
++    if (argc != 2) { return 1; }
++    if (!std::strcmp(argv[1],"follower")) { follower(); }
++    else if (!std::strcmp(argv[1],"taxi")) { taxi(); }
++    else if (!std::strcmp(argv[1],"envelope")) { envelope(); }
++    else if (!std::strcmp(argv[1],"thrust")) { thrust(); }
++    else { return 1; }
 +    return 0;
 +}
 diff --git a/src/modules/rsls_dualrate_ctrl/test/test_zero_cal.cpp b/src/modules/rsls_dualrate_ctrl/test/test_zero_cal.cpp
