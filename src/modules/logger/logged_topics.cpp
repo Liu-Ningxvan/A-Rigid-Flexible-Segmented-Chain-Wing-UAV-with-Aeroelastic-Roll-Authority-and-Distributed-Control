@@ -132,6 +132,13 @@ void LoggedTopics::add_default_topics()
 	add_topic("transponder_report");
 	add_topic("vehicle_acceleration", 50);
 	add_topic("vehicle_air_data", 200);
+	// [Chainwing Xin2] 改动目的｜记录五类控制与总线诊断，便于按慢环节拍核对各板状态和故障。
+	// RSLS diagnostics already publish at the selected 6 or 15 ms slow rate.
+	add_topic("rsls_ctrl_status");
+	add_optional_topic("rsls_integral_gate_status");
+	add_optional_topic("rsls_xin1_status");
+	add_optional_topic("rsls_zero_cal_status");
+	add_topic("rsls_can_status");
 	add_topic("vehicle_angular_velocity", 20);
 	add_topic("vehicle_attitude", 50);
 	add_topic("vehicle_attitude_setpoint", 50);
