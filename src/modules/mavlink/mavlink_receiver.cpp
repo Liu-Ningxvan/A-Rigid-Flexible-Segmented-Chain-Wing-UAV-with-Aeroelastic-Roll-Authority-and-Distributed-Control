@@ -2385,8 +2385,9 @@ MavlinkReceiver::handle_message_hil_sensor(mavlink_message_t *msg)
 		_differential_pressure_pub.publish(report);
 	}
 
-	// battery status
-	{
+	// [Chainwing Xin2] 改动目的｜40099 使用 BATTERY_STATUS 提供的六串电池数据，跳过 HIL 模拟电池以免覆盖。
+	// Chainwing HITL supplies its 6S power state on BATTERY_STATUS.
+	if (_param_sys_autostart.get() != 40099) {
 		battery_status_s hil_battery_status{};
 
 		hil_battery_status.timestamp = timestamp;
