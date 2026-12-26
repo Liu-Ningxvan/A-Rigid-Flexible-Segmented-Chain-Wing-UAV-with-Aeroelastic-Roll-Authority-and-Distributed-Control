@@ -31,6 +31,8 @@
  *
  ****************************************************************************/
 
+// [Chainwing Xin2] 改动目的｜引入环境变量与数值解析接口，供仿真故障配置使用。
+#include <cstdlib>
 #include "GZBridge.hpp"
 
 #include <uORB/Subscription.hpp>
@@ -49,6 +51,9 @@ GZBridge::GZBridge(const std::string &world, const std::string &model_name) :
 	_world_name(world),
 	_model_name(model_name)
 {
+	// [Chainwing Xin2] 改动目的｜只识别链翼五个板名，避免其他 Gazebo 机型走专用桥接路径。
+	_chainwing = model_name == "chainwing_c0" || model_name == "chainwing_f1" ||
+		     model_name == "chainwing_f2" || model_name == "chainwing_r1" || model_name == "chainwing_r2";
 	updateParams();
 }
 
@@ -67,6 +72,11 @@ int GZBridge::init()
 	if (!_node.Subscribe(clock_topic, &GZBridge::clockCallback, this)) {
 		PX4_ERR("failed to subscribe to %s", clock_topic.c_str());
 		return PX4_ERROR;
+	}
+
+	// [Chainwing Xin2] 改动目的｜按机型进入专用订阅流程，避免同时启用标准混控接口。
+	if (_chainwing) {
+		return initChainwing();
 	}
 
 	// pose: /world/$WORLD/pose/info
@@ -176,12 +186,101 @@ int GZBridge::init()
 	return OK;
 }
 
+// [Chainwing Xin2] 改动目的｜为每个实例建立独立话题，按环境变量读取仿真故障配置。
+int GZBridge::initChainwing()
+{
+	const auto option = [](const char *key, float fallback) {
+		const char *value = std::getenv(key);
+		if (!value) { return fallback; }
+		char *end = nullptr;
+		const float parsed = std::strtof(value, &end);
+		return end != value && *end == 0 && PX4_ISFINITE(parsed) ? parsed : fallback;
+	};
+	_chainwingBaroBiasM = option("RSLS_SIM_BARO_BIAS_M", 0.f);
+	_chainwingPitotFreeze = option("RSLS_SIM_PITOT_FREEZE_M_S", NAN);
+	_chainwingFaultAt = uint64_t(fmaxf(0.f, option("RSLS_SIM_FAULT_AT_S", 0.f)) * 1.e6f);
+	// [Chainwing Xin2] 改动目的｜每板订阅本地 IMU，中心板额外接收导航与空速传感器。
+	const std::string prefix = "/model/" + _model_name;
+	const bool imuOk = _node.Subscribe(prefix + "/imu", &GZBridge::imuCallback, this);
+	bool centerOk = true;
+
+	if (_model_name == "chainwing_c0") {
+		centerOk = _node.Subscribe(prefix + "/magnetometer", &GZBridge::magnetometerCallback, this) &&
+			   _node.Subscribe(prefix + "/air_pressure", &GZBridge::barometerCallback, this) &&
+			   _node.Subscribe(prefix + "/navsat", &GZBridge::navSatCallback, this) &&
+			   _node.Subscribe(prefix + "/air_speed", &GZBridge::airspeedCallback, this) &&
+			   _node.Subscribe("/world/" + _world_name + "/pose/info", &GZBridge::poseInfoCallback, this);
+	}
+
+	// [Chainwing Xin2] 改动目的｜按板发布执行器向量，连接失败时终止初始化以免无输出运行。
+	_chainwingActuators = _node.Advertise<gz::msgs::Double_V>(prefix + "/rsls_actuators");
+
+	if (!imuOk || !centerOk || !_chainwingActuators) {
+		PX4_ERR("failed to connect Chainwing sensors or actuators for %s", _model_name.c_str());
+		return PX4_ERROR;
+	}
+
+	// [Chainwing Xin2] 改动目的｜输出变化时立即唤醒桥接，减少锁步仿真等待周期任务的延迟。
+	// Wake the bridge as soon as the flight controller publishes new
+	// output. The periodic work maintains housekeeping and is not the
+	// only source of actuator updates during lockstep simulation.
+	if (!_chainwingServoSub.registerCallback() || !_chainwingMotorSub.registerCallback()) {
+		_chainwingServoSub.unregisterCallback();
+		_chainwingMotorSub.unregisterCallback();
+		PX4_ERR("Could not register Chainwing actuator callbacks for %s", _model_name.c_str());
+		return PX4_ERROR;
+	}
+
+	ScheduleOnInterval(3_ms);
+	return PX4_OK;
+}
+
+// [Chainwing Xin2] 改动目的｜将两路舵机和两路电机合成带时间戳的消息，过期或非有限输入置零。
+void GZBridge::publishChainwingActuators()
+{
+	const bool newServo = _chainwingServoSub.update(&_chainwingServos);
+	const bool newMotor = _chainwingMotorSub.update(&_chainwingMotors);
+
+	if (!newServo && !newMotor) { return; }
+
+	gz::msgs::Double_V command;
+	const uint64_t now = hrt_absolute_time();
+	command.add_data(now * 1e-6);
+	const bool recentServo = _chainwingServos.timestamp && now - _chainwingServos.timestamp < 50000;
+	const bool recentMotor = _chainwingMotors.timestamp && now - _chainwingMotors.timestamp < 50000;
+
+	for (int i = 0; i < 2; ++i) {
+		const float value = _chainwingServos.control[i];
+		command.add_data(recentServo && PX4_ISFINITE(value) ? value : 0.f);
+	}
+
+	for (int i = 0; i < 2; ++i) {
+		const float value = _chainwingMotors.control[i];
+		command.add_data(recentMotor && PX4_ISFINITE(value) ? value : 0.f);
+	}
+
+	_chainwingActuators.Publish(command);
+}
+
 void GZBridge::clockCallback(const gz::msgs::Clock &msg)
 {
 	// NOTE: PX4-SITL time needs to stay in sync with gz, so this clock-sync will happen on every callback.
 	struct timespec ts;
 	ts.tv_sec = msg.sim().sec();
 	ts.tv_nsec = msg.sim().nsec();
+
+	// [Chainwing Xin2] 改动目的｜将物理子步对齐到毫秒级 IMU 时钟，阻止同一采样周期重复推进。
+	if (_chainwing) {
+		// Keep the PX4 lockstep clock on the 1 ms IMU grid when Gazebo
+		// integrates multiple physics substeps between samples.
+		constexpr long nsPerMs = 1000000L;
+		const auto ms = static_cast<uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / nsPerMs;
+
+		if (_realtime_clock_set && ms <= _chainwingClockMs) { return; }
+
+		_chainwingClockMs = ms;
+		ts.tv_nsec = (ts.tv_nsec / nsPerMs) * nsPerMs;
+	}
 
 	if (!_realtime_clock_set) {
 		// Set initial real time clock at startup
@@ -269,6 +368,13 @@ void GZBridge::barometerCallback(const gz::msgs::FluidPressure &msg)
 	report.timestamp_sample = timestamp;
 	report.device_id = id.devid;
 	report.pressure = msg.pressure();
+	// [Chainwing Xin2] 改动目的｜保存原始气压用于密度计算，再按设定时间注入气压计高度偏差。
+	if (_chainwing) {
+		_chainwingPressurePa.store(report.pressure, std::memory_order_relaxed);
+		if (timestamp >= _chainwingFaultAt) {
+			report.pressure *= powf(1.f - _chainwingBaroBiasM / 44330.f, 5.255f);
+		}
+	}
 	report.temperature = this->_temperature;
 	_sensor_baro_pub.publish(report);
 }
@@ -288,7 +394,13 @@ void GZBridge::airspeedCallback(const gz::msgs::AirSpeed &msg)
 	report.timestamp = timestamp;
 	report.timestamp_sample = timestamp;
 	report.device_id = id.devid;
-	report.differential_pressure_pa = msg.diff_pressure(); // hPa to Pa;
+	// [Chainwing Xin2] 改动目的｜由气压和温度换算冻结空速对应的差压，供空速故障回归使用。
+	report.differential_pressure_pa = msg.diff_pressure();
+	if (_chainwing && timestamp >= _chainwingFaultAt && PX4_ISFINITE(_chainwingPitotFreeze)) {
+		const float density = _chainwingPressurePa.load(std::memory_order_relaxed) /
+				      (287.05f * fmaxf(180.f, float(msg.temperature())));
+		report.differential_pressure_pa = .5f * density * _chainwingPitotFreeze * _chainwingPitotFreeze;
+	}
 	report.temperature = static_cast<float>(msg.temperature()) + atmosphere::kAbsoluteNullCelsius; // K to C
 	_differential_pressure_pub.publish(report);
 
@@ -350,7 +462,8 @@ void GZBridge::poseInfoCallback(const gz::msgs::Pose_V &msg)
 	const uint64_t timestamp = hrt_absolute_time();
 
 	for (int p = 0; p < msg.pose_size(); p++) {
-		if (msg.pose(p).name() == _model_name) {
+		// [Chainwing Xin2] 改动目的｜用五段组合体名称查找整机位姿，避免按单板别名漏掉真值。
+		if (msg.pose(p).name() == (_chainwing ? "chainwing_5seg" : _model_name)) {
 
 			const double dt = math::constrain((timestamp - _timestamp_prev) * 1e-6, 0.001, 0.1);
 			_timestamp_prev = timestamp;
@@ -801,15 +914,29 @@ void GZBridge::rotateQuaternion(gz::math::Quaterniond &q_FRD_to_NED, const gz::m
 void GZBridge::Run()
 {
 	if (should_exit()) {
+		// [Chainwing Xin2] 改动目的｜退出时注销两路回调，防止销毁后仍被执行器更新唤醒。
+		if (_chainwing) {
+			_chainwingServoSub.unregisterCallback();
+			_chainwingMotorSub.unregisterCallback();
+		}
+
 		ScheduleClear();
 
-		_mixing_interface_esc.stop();
-		_mixing_interface_servo.stop();
-		_mixing_interface_wheel.stop();
-		_gimbal.stop();
+		// [Chainwing Xin2] 改动目的｜仅关闭标准机型启动的混控和云台接口，避免操作未初始化资源。
+		if (!_chainwing) {
+			_mixing_interface_esc.stop();
+			_mixing_interface_servo.stop();
+			_mixing_interface_wheel.stop();
+			_gimbal.stop();
+		}
 
 		exit_and_cleanup();
 		return;
+	}
+
+	// [Chainwing Xin2] 改动目的｜在工作队列中转发最新执行器输出，使各板独立驱动仿真模型。
+	if (_chainwing) {
+		publishChainwingActuators();
 	}
 
 	if (_parameter_update_sub.updated()) {
@@ -818,13 +945,17 @@ void GZBridge::Run()
 
 		updateParams();
 
-		_mixing_interface_esc.updateParams();
-		_mixing_interface_servo.updateParams();
-		_mixing_interface_wheel.updateParams();
-		_gimbal.updateParams();
+		// [Chainwing Xin2] 改动目的｜仅向标准机型的混控接口分发参数，链翼使用专用发布器。
+		if (!_chainwing) {
+			_mixing_interface_esc.updateParams();
+			_mixing_interface_servo.updateParams();
+			_mixing_interface_wheel.updateParams();
+			_gimbal.updateParams();
+		}
 	}
 
-	ScheduleDelayed(10_ms);
+	// [Chainwing Xin2] 改动目的｜保留链翼的周期和回调调度，避免被标准延时调度覆盖。
+	if (!_chainwing) { ScheduleDelayed(10_ms); }
 }
 
 int GZBridge::task_spawn(int argc, char *argv[])

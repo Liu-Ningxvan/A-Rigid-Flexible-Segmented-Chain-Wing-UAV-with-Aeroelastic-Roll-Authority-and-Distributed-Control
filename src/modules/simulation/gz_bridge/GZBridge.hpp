@@ -33,6 +33,8 @@
 
 #pragma once
 
+// [Chainwing Xin2] 改动目的｜用原子变量在气压与空速回调之间传递压力，避免并发读写冲突。
+#include <atomic>
 #include "GZMixingInterfaceESC.hpp"
 #include "GZMixingInterfaceServo.hpp"
 #include "GZMixingInterfaceWheel.hpp"
@@ -49,8 +51,13 @@
 
 #include <uORB/PublicationMulti.hpp>
 #include <uORB/Subscription.hpp>
+// [Chainwing Xin2] 改动目的｜引入工作队列订阅回调，使执行器更新可主动唤醒桥接。
+#include <uORB/SubscriptionCallback.hpp>
 #include <uORB/SubscriptionInterval.hpp>
 #include <uORB/topics/parameter_update.h>
+// [Chainwing Xin2] 改动目的｜接收电机和舵机原始输出，供按板打包发布。
+#include <uORB/topics/actuator_motors.h>
+#include <uORB/topics/actuator_servos.h>
 #include <uORB/topics/differential_pressure.h>
 #include <uORB/topics/distance_sensor.h>
 #include <uORB/topics/sensor_accel.h>
@@ -72,6 +79,8 @@
 #include <gz/transport.hh>
 
 #include <gz/msgs/imu.pb.h>
+// [Chainwing Xin2] 改动目的｜使用 Gazebo 向量消息同时传输采样时间与四路指令。
+#include <gz/msgs/double_v.pb.h>
 #include <gz/msgs/fluid_pressure.pb.h>
 #include <gz/msgs/air_speed.pb.h>
 #include <gz/msgs/model.pb.h>
@@ -107,6 +116,9 @@ public:
 private:
 
 	void Run() override;
+	// [Chainwing Xin2] 改动目的｜分离链翼订阅初始化和执行器发布，保留标准桥接入口。
+	int initChainwing();
+	void publishChainwingActuators();
 
 	void clockCallback(const gz::msgs::Clock &msg);
 	void airspeedCallback(const gz::msgs::AirSpeed &msg);
@@ -163,7 +175,21 @@ private:
 	float _temperature{288.15};  // 15 degrees
 
 	bool _realtime_clock_set{false};
+	// [Chainwing Xin2] 改动目的｜记录已处理的毫秒时刻，过滤同一 IMU 周期内的物理子步。
+	uint64_t _chainwingClockMs{};
 	gz::transport::Node _node;
+
+	// [Chainwing Xin2] 改动目的｜按实例保存故障选项、压力和执行器缓存，避免五块板共用状态。
+	bool _chainwing{false};
+	float _chainwingBaroBiasM{};
+	float _chainwingPitotFreeze{NAN};
+	uint64_t _chainwingFaultAt{};
+	std::atomic<float> _chainwingPressurePa{101325.f};
+	gz::transport::Node::Publisher _chainwingActuators;
+	uORB::SubscriptionCallbackWorkItem _chainwingServoSub{this, ORB_ID(actuator_servos)};
+	uORB::SubscriptionCallbackWorkItem _chainwingMotorSub{this, ORB_ID(actuator_motors)};
+	actuator_servos_s _chainwingServos{};
+	actuator_motors_s _chainwingMotors{};
 
 	// GPS noise model
 	float _gps_pos_noise_n = 0.0f;
