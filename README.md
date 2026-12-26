@@ -2,7 +2,9 @@
 
 五段链翼共用一套飞控源码。中心板 C0 和四块翼板 F1、F2、R1、R2 按 `RSLS_BOARD_ID` 分工，协同控制十个舵面和六个电机。默认 **MODE 2** 每 6 ms 分布式计算，**MODE 1** 每 15 ms 由 C0 集中计算。两种架构均保留 3 ms 本地反馈。五块板须使用相同架构。
 
-**[查看全部 85 个文件的改动与理由](CHAINWING_MODIFICATIONS.md)** · [控制器导读](src/modules/rsls_dualrate_ctrl/README.md) · [仿真与安装](Tools/simulation/chainwing/README.md) · [工程手册](docs/chainwing/Chainwing_Final_Engineering_Manual.md) · [相对上游的补丁](docs/chainwing/px4_v1.16_chainwing.patch)
+**[查看全部 91 个文件的改动与理由](CHAINWING_MODIFICATIONS.md)** · [控制器导读](src/modules/rsls_dualrate_ctrl/README.md) · [仿真与安装](Tools/simulation/chainwing/README.md) · [工程手册](docs/chainwing/Chainwing_Final_Engineering_Manual.md) · [相对上游的补丁](docs/chainwing/px4_v1.16_chainwing.patch)
+
+> **v2 实机加固验证版。** 五板必须使用相同固件。地面动力增加四翼就绪确认，`RSLS_THR_MAX=0` 保留已获准的舵闭环，零油门原地转向默认关闭。独立急停与硬锁优先。请先读[权限、超时和实板跟随边界](CHAINWING_MODIFICATIONS.md)。此版未获首飞或实板自动跟随放行。
 
 ## 快速开始
 
@@ -27,17 +29,18 @@ python3 "$cw/tools/smoke_xin2.py" --seconds 3
 
 ## 从源码开始阅读
 
-[上游基准 `6ea3539`](https://github.com/PX4/PX4-Autopilot/tree/6ea3539157ca358c70a515878b77077af7d4611d) 与 Xin2 `f083c4db8d18514023f121c48f897927738317ba` 的版本、依赖与批注校验值见[版本锁](Tools/simulation/chainwing/vendor/px4_sources.json)。在源码中搜索 `[Chainwing Xin2]` 可以定位改动。
+[上游基准 `6ea3539`](https://github.com/PX4/PX4-Autopilot/tree/6ea3539157ca358c70a515878b77077af7d4611d) 与 Xin2 `a693d580e607e2f00616149785d039e47711d51c` 的版本、依赖与批注校验值见[版本锁](Tools/simulation/chainwing/vendor/px4_sources.json)。在源码中搜索 `[Chainwing Xin2]` 可以定位改动。
 
 | 入口 | 新增 | 修改 | 为什么改 |
 |---|---:|---:|---|
-| [双速率控制器](src/modules/rsls_dualrate_ctrl/README.md) | 48 | 0 | 为能相对转动的五段分别保留快速反馈，由全翼共同处理姿态、形变、推力、时序及保护 |
+| [双速率控制器](src/modules/rsls_dualrate_ctrl/README.md) | 50 | 0 | 为能相对转动的五段分别保留快速反馈，由全翼共同处理姿态、形变、推力、时序及保护 |
 | [EKF2](src/modules/ekf2/) | 1 | 13 | 区分静止与加速，降低高度、伪位置观测经交叉耦合污染翼板姿态的风险 |
 | [Gazebo 桥](src/modules/simulation/gz_bridge/) | 0 | 2 | 五套 IMU 接入一个 18 自由度对象，直接发送分段执行器命令并可注入传感器故障 |
-| [CUAV 7-Nano](boards/cuav/7-nano/) | 1 | 3 | 在上游 TIM5/TIM4 映射上选择舵机和电机频率，配置双 FDCAN 与板级 HIL 通道 |
+| [CUAV 7-Nano](boards/cuav/7-nano/) | 1 | 4 | 保留 TIM5/TIM4 映射，配置双 FDCAN 高优先级回调、HIL 本地映射，清除无效网口调用 |
+| [工作队列](platforms/common/include/px4_platform_common/px4_work_queue/WorkQueueManager.hpp) 与 [空速选择器](src/modules/airspeed_selector/) | 1 | 2 | 隔离控制栈，避免翼板无物理空速源时数组越界 |
 | [SITL 板型](boards/px4/sitl/default.px4board)、[ROMFS](ROMFS/px4fmu_common/)、[构建入口](CMakeLists.txt) | 2 | 6 | 引入机架 40099，选择唯一的控制器输出路径，隔离 GCS 端口并适配 Python 查找 |
 | [消息](msg/)、[记录器](src/modules/logger/logged_topics.cpp)、[MAVLink](src/modules/mavlink/mavlink_receiver.cpp) | 5 | 4 | 记录控制、收发、积分、校零及兼容诊断，避免 HITL 合成电池与外部电源数据冲突 |
-| **合计** | **57** | **28** | 只统计相对官方基线的固件差异 |
+| **合计** | **60** | **31** | 只统计相对官方基线的固件差异 |
 
 下方保留 PX4 官方 README 原文。其子模块更新与下载步骤适用于官方检出。
 

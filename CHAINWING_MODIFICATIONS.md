@@ -5,13 +5,13 @@
 | 对照项 | 精确标识或范围 |
 |---|---|
 | 上游 | [PX4 v1.16.0](https://github.com/PX4/PX4-Autopilot/tree/6ea3539157ca358c70a515878b77077af7d4611d) · `6ea3539157ca358c70a515878b77077af7d4611d` |
-| 已验收固件 | `feat/xin2-mode1-mode2-no-mode0` · `f083c4db8d18514023f121c48f897927738317ba` |
-| 原始固件 Git 树 | `5570f5cf60bb76308116adf07be52b40aaaf89a2`，还原原来的子模块指针、移除本次独立批注行后复算 |
-| 含批注的固件 Git 树 | `29dd797afac1320836e407dc19ee0bc30dc380e8`，将本页补丁应用到上游并暂存后的结果 |
-| 固件差异 | **85 个文件，57 个新增、28 个修改，增加 12,006 行、删除 108 行**。文末按 `git diff --numstat` 逐一给出可点击路径和理由 |
-| 本轮批注 | `[Chainwing Xin2]` 标记覆盖 28 个改动文件的 99 个零上下文差异块（111 行说明），另为 57 个新增文件标注职责。机架说明位于 shebang 后、元数据标签前 |
-| 源码交付 | [依赖清单](docs/chainwing/VENDORED_SOURCES.md) 与 [版本锁](Tools/simulation/chainwing/vendor/px4_sources.json) 记录 26 棵已初始化子模块树和 3 棵构建依赖。版本、构建和行尾适配单独列出，不计入 85 项 |
-| 审阅入口 | [85 个文件的带批注补丁](docs/chainwing/px4_v1.16_chainwing.patch) · [构建与复现](README.md) · [PX4 许可](LICENSE) |
+| 当前固件 | `feat/v2-p0-hardening` · `a693d580e607e2f00616149785d039e47711d51c`，从单仓库 `e2124ad` 上的 `f083c4d` 控制器继续加固。源码提交与附带补丁、清单和文档的最终提交分开标识 |
+| 去批注固件 Git 树 | `5249cef3ec5139f6f0699747985f0199e423b801`，还原原来的子模块指针并移除独立批注行后复算 |
+| 含批注的固件 Git 树 | `2d7126a02b0a885b37fabf5d80fc486f73e613a3`，在干净上游应用补丁并暂存差异文件后所得的树 |
+| 固件差异 | **91 个文件，60 个新增、31 个修改，增加 12,741 行、删除 123 行**。文末给出逐文件统计和原因 |
+| 审阅标记 | 搜索 `[Chainwing Xin2]` 查阅定制原因。去批注核验只剔除以该标记起首的独立 `//` 或 `#` 注释行。v2 改动仍保留 |
+| 源码交付 | [依赖清单](docs/chainwing/VENDORED_SOURCES.md) 与 [版本锁](Tools/simulation/chainwing/vendor/px4_sources.json) 记录 26 棵已初始化子模块树和 3 棵构建依赖。版本、构建和行尾适配单独列出，不计入 91 项 |
+| 审阅入口 | [91 个文件的带批注补丁](docs/chainwing/px4_v1.16_chainwing.patch) · [构建与复现](README.md) · [PX4 许可](LICENSE) |
 
 ### 仓库布局
 
@@ -25,7 +25,7 @@
 
 ### 怎样对照上游
 
-在仓库根目录执行下列只读检查。补丁从 `6ea3539` 到上表的含批注固件树生成，只包含飞控差异。展开子模块、移动仿真工具和撰写文档属于仓库整理。校验器首先核对含批注的完整固件树，再移除独立批注行，复算 `f083c4d` 原树。
+在仓库根目录执行下列只读检查。补丁从 `6ea3539` 到上表的含批注固件树生成，只包含飞控差异。展开子模块、移动仿真工具和撰写文档属于仓库整理。校验器首先核对含批注的完整固件树，再移除独立批注行，复算本版去批注源码树。
 
 ```bash
 python3 Tools/simulation/chainwing/tools/verify_px4_sources.py
@@ -77,7 +77,7 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 | [AirBaroVelocity.hpp](src/modules/rsls_dualrate_ctrl/core/AirBaroVelocity.hpp) | 将可用空速和气压高度变化结合姿态转换为前向及机体向下速度，分别报告有效位。侧向速度缺乏独立实测，解码器采用横向配平值。不能将这个占位量当作实测侧滑角 |
 | [ref_generator.cpp](src/modules/rsls_dualrate_ctrl/core/ref_generator.cpp) | 分开处理 Manual、Acro 与 Stabilized。增稳参考受位置、角速率和加速度约束，协调转弯与手动偏航叠加。地面阶段清零角速率参考并屏蔽预抬轮俯仰杆，避免离地首拍释放先前的整形量 |
 | [Xin1SitlBus.cpp](src/modules/rsls_dualrate_ctrl/core/Xin1SitlBus.cpp) | 保留按时隙访问的 POSIX 共享采样接口，以序号检查并发读写。普通五板通信用 CAN FD 仿真传输。离线整组采样和可选空气数据通道是单独的实验入口 |
-| [参数表](src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c) | 60 个参数定义涵盖板号、架构、气动调度、推力、门控、看门狗、校零和总线路由。参数声明、40099 机架默认值、板级配置和仿真启动覆盖值须分别核对 |
+| [参数表](src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c) | 61 个参数定义涵盖板号、架构、气动调度、推力、门控、看门狗、校零和总线路由。参数声明、40099 机架默认值、板级配置和仿真启动覆盖值须分别核对 |
 
 **为什么移除 MODE 0。** 旧控制器使用另一套响应数据与专属参数，继续提供该路径会让同一个模式号指向不同机型，也会占用板载 Flash。当前目标只有两种 Xin2 架构。原有七个专属参数与旧数据头不再链接。保留 `Xin1` 名称的解码、采样和状态主题是兼容接口。此处比较对象是官方 v1.16.0，旧实验分支的内部删除不会显示成官方补丁里的删除项。
 
@@ -85,7 +85,7 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 
 ### 1.3 保护逻辑与校零
 
-- **执行器许可。** `hardLock()` 检查 lockdown、手动锁定、强制失效、ESC 校准与急停开关。`armedOutput()` 还要求传感器和 I/O 有效、本板已解锁、模式可用及电机上限有效。翼板先见到 C0 上锁，再通过 `followerArming()` 向本地 Commander 提交普通请求，`param2=0`。主板请求不能取代本地 `ready_to_arm` 或急停。舵面预解锁逻辑与电机解锁权限分开。
+- **执行器许可。** `hardLock()` 检查 lockdown、手动锁、强制失效、ESC 校准与急停。`updateAuthority()` 统一汇总本机和主板许可。翼板先见到 C0 上锁，再由 `followerArming()` 向本地 Commander 提交 `param2=0` 的普通请求，保留本地 `ready_to_arm`、硬锁和急停否决。预解锁仅可能有舵，不给动力。详见 §1.6。
 - **地面与起飞。** [TakeoffIntegralGate.cpp](src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.cpp) 记录静态气压基准并跟踪来源。常规抬轮门槛为 14 m/s，也接收独立离地确认。进入爬升阶段后，需增稳、非手动、有效相对高度至少 3 m、有效空速至少 14.8 m/s，连续保持 0.30 s 才激活空中积分。13.5 m/s 用于地面判断。参数 `RSLS_TO_*_MS` 中用于速度的后缀表示 m/s。
 - **着陆与复飞。** 有效且未冻结的空速在 0 与 10 m/s 之间、有效油门不高于 5%、C0 滚转绝对值不高于 15°，同时持续 0.45 s 后进入 Hold，抑制低速积分累积。地面锁解除且空速至少 11.5 m/s 或油门至少 15% 的恢复条件持续 0.25 s 才允许恢复。计时中断重新累计。详见 [Hold 门控说明](docs/chainwing/XIN2_HOLD_LOGIC_REPORT.md)。
 - **指令与物理限制。** 舵面 ±20°，每个 3 ms 快拍的变化上限为 0.6°。`RSLS_THR_CMD_MAX` 对归一化油门指令缩放，`RSLS_THR_MAX` 约束电机输出。仿真启动器先设跑道会话的 0.20 指令限制，通用脚本只在缺值时提供 1.0。地面差动上限 `RSLS_GND_MAX` 的参数定义为 0.24，机架 40099 设置缺省值 0.32。日志追因应读取实际参数。
@@ -99,12 +99,12 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 | [CanProtocol.hpp](src/modules/rsls_dualrate_ctrl/can/CanProtocol.hpp)、[BoardPackets.hpp](src/modules/rsls_dualrate_ctrl/can/BoardPackets.hpp) | 规定板号、字段量化、扩展 ID、长度、序号和应用层 CRC。每条链路每个完整慢拍为 C0 两条 64 B 和四块翼板各一条 48 B。电源等辅助字段按节拍嵌入 | 将控制向量、观测和兼容字段压入可预测的帧数。代码中兼容分片及 32 维中间布局不能当成实际总线帧数或 27 维控制矩阵大小 |
 | `FullSpanCan.hpp/.cpp` | 复原参考、角速率、定向命令、重力、陀螺、电源及新息。保留最新和前一批记录，主要观测新鲜度上限 45 ms | 接收时刻与消费时刻不同。先匹配序号和年龄，再把分片解释成同一轮物理量 |
 | `Reassembly.hpp/.cpp`、`PeerLinkMonitor.hpp` | 检查分片一致性、超时、重复和跨板集合，区分最近一次收齐时间与最近一次收到的散帧。心跳位按板号排列 | 冗余线路可能重复、乱序到达。重复帧不能成为第二份独立观测 |
-| `ICanTransport.hpp`、`DualCanTransport.hpp` | `RSLS_CAN_MODE=0` 对两路镜像发送。值 1 时优先单路，满足失联条件后切至第二路。完整 C0 帧对走同一选定路线 | 将通信冗余策略与 `RSLS_ARCH_MODE` 解耦。看到 CAN 路由值 0 不代表旧控制架构仍存在 |
+| `ICanTransport.hpp`、`DualCanTransport.hpp` | `RSLS_CAN_MODE=0` 对两路镜像发送。值 1 时优先主路，冷启未见主路时须等待 ≥100 ms 且副路有三次连续有效进展、相邻和最近帧均小于 30 ms。主路曾建立后按 30 ms 丢失切换。完整 C0 帧对走同一选定路线 | 将通信冗余策略与 `RSLS_ARCH_MODE` 解耦。看到 CAN 路由值 0 不代表旧控制架构仍存在 |
 | `SocketCanTransport.cpp`、`UdpMulticastCanTransport.cpp`、`TxWake.hpp` | 实板采用 SocketCAN FD，SITL 采用 72 B UDP 封装，Linux 使用非阻塞 eventfd 唤醒发送线程 | 两个环境共用编解码和序号检查。回环测试能验证接收逻辑，电气终端、仲裁和线束延迟仍需实测 |
 
 ### 1.5 如何验证控制器
 
-运行 `bash Tools/simulation/chainwing/tests/xin2_m2/check.sh`。模块 CMake 在 PX4 构建时注册工作队列模块，在独立配置时编译共享计算库。九项 CTest 由七份测试源码注册。MATLAB 对拍另计六组，每组 200 行 × 16 路，分别检查两种架构的 `core`、`update` 和 `dual`，最大绝对误差要求小于 10⁻⁵。参考文件是随仓库发布的 MATLAB 导出数据。
+运行 `bash Tools/simulation/chainwing/tests/xin2_m2/check.sh`。模块 CMake 在 PX4 构建时注册工作队列模块，在独立配置时编译共享计算库。18 项 CTest 由八份测试源码注册。MATLAB 对拍另计六组，每组 200 行 × 16 路，分别检查两种架构的 `core`、`update` 和 `dual`，最大绝对误差要求小于 10⁻⁵。参考文件是随仓库发布的 MATLAB 导出数据。
 
 | 主机测试 | 验证的问题 |
 |---|---|
@@ -113,7 +113,39 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 | `flight_logic` | 参考、空气数据、地面差动、电机约束与控制器计算 |
 | `canfd_codec`、`canfd_clocks`、`canfd_udp` | 物理记录编解码、时序与仿真传输分别检查，便于定位失败层次 |
 | `full_span_can` | 全翼帧的时隙匹配、配对和异常接收 |
+| `hardening_age/recovery/bounds/failover/airspeed/power/authority/heartbeat/instances` | [test_hardening.cpp](src/modules/rsls_dualrate_ctrl/test/test_hardening.cpp) 的九项独立用例，覆盖慢舵时效、滑翔与恢复、参数、冷启、空速、供电、权限、发布及实例隔离 |
 | `zero_cal`、`zero_cal_wire` | 校零状态机与线协议分别回归，检查异常回执和上锁约束 |
+
+### 1.6 v2 实机加固的权限、时间与故障边界
+
+**同版五板成组验证。** `FullSpanCan.hpp` 的原有帧内增加 `health.MotorReady=4` 和 `flags.MotorPermit=32` 的含义，仍经 CRC、配对、去重和新鲜度检查。五板须一起升级或一起回退。旧固件不能正确表达新增的否决。ULog 的五条 `Rsls*.msg` 保持字段类型、顺序、名称和兼容槽不变。不得从心跳掩码 31 推断动力、解算或校零已获准。
+
+[ControlGuard.hpp](src/modules/rsls_dualrate_ctrl/core/ControlGuard.hpp) 的 `ControlAuthority::evaluate` 是本拍唯一的输出权限计算点。地面准备由翼板先报告本地条件，C0 再给动力许可，避免相互等待。下表每行都叠加上一层的必要条件，独立硬锁始终优先。
+
+| 场景 | 舵面及组控 | 电机 |
+|---|---|---|
+| 硬锁、急停、发布超时锁存，或无有效传感、模式、对端许可 | 锁定发布，清理旧解算 | 锁定发布 |
+| 只有 Commander 预解锁 | 沿用原本地舵通路，不进入组控 | 禁止 |
+| 有本机解锁、I/O 和传感许可，`RSLS_THR_MAX≤0` | 舵仍可用。受控模式、非地面、链路就绪、未进 Failsafe，另有新慢解才用组控 | 本机无动力，C0 不发动力许可 |
+| 地面滑跑 | 保留地面阻尼，无全翼慢舵 | C0 还要求四翼的观测和回执各 ≤24 ms、有效、已解锁、就绪且无报警。翼板还查主控许可、本机上限和命令时效 |
+| 已进入飞行 | 一块翼板掉线触发监视及局部降级 | 不用地面四翼全票逻辑切断全机。翼板保留最近明确否决，失联降级不得越过本机限值 |
+
+`rsls_dualrate_ctrl status` 显示 `deny`，按十进制位值组合，1 硬锁、2 未解锁、4 传感无效、8 I/O 未就绪、16 无模式、32 对端否决、64 动力上限无效或为零、128 组控条件不足、256 动力许可被拒、512 发布故障。部分位只影响一条路径。比如地面有 128 属于正常现象。
+
+- **慢舵和电机分账。** `CommandAge` 记录成功的慢舵序号、时刻、有效位。有效期严格小于 6 或 15 ms。仅有新电机输出、同序重放或快拍不续期。缺组控授权、缺观测或本拍失败撤下舵基值，仍走本地快反馈和最终限速。MODE 2 缺上一组新息时可发送本地新息以重新成组，不能把部分解算当完整命令。
+- **积分和地面阶段。** `RSLS_INT_GATE_EN=0` 只取消 `holdIntegral` 的积分冻结，阶段和地面混控仍运行。`takeSlowState()` 的复飞沿保留到首次成功的慢解。`RSLS_GND_LOCK` 软件请求在已解锁 Active 被拒绝。其余空中阶段还需落地、有效低空速和气压相对高度小于 0.3 m。原物理地面开关仍有独立作用，不得作为空中切模式开关。
+- **零油门转向。** 默认 `RSLS_GND_PIVOT=0`，地面零总油门清空差动。只有明确开启、地面开关 `RSLS_GND_LK_CH` 非零且不同于校零通道、有效遥控高位 >1750 µs、油门有效、`RSLS_THR_CMD_MAX>0`、有效落地及 GroundRoll、动力权限齐全、偏航超过死区时才允许原地差动。动力滑跑保持只减推力，零油门许可与急停、硬锁无关，后两者不可旁路。地面通道和校零通道使用独立的 `input_rc` 订阅，防止 `copy` 消耗另一路 `update` 的代数。实板先拆桨、核对独立急停和失联回低、上电低位及舵向。不要复用校零、解锁或急停通道。`0.20` 缩放油门杆，不是所有电机的绝对上限。40099 的原地差动另受 `RSLS_GND_MAX=0.32` 和电机上限约束，可能超过 0.20，并会产生平移。
+- **供电和故障恢复。** `updateBattery()` 仅用已连接、非未来、正有限、年龄 ≤500 ms 的电压。失效清滤波，补偿回 1.0。电流另查非负有限性。状态命令显示 `battery_valid`，电源记录报警位值 1/2 分别表示电压/电流无效。负 `RSLS_WD_GLIDE` 选 0.045 最终占空比，显式 0 仍为 0。`GlideBlend` 在已补偿的输出域插值，`restoreServo` 用 `outer_fade_alpha` 从降级局部端向完整端过渡。恢复默认 225 ms，末端仍限舵角与速率。
+- **参数边界。** `setting` / `integerSetting` 校正时 `PX4_WARN` 同时报告请求与生效值。`RSLS_WD_HOLD_S` 为 0–20 s，`RSLS_WD_REC_S` 为 0.1–20 s，C0/W 的 PITCH、ROLL 为 0–20。`RSLS_TO_ACT_MS` 为 10–35 m/s，且不低于 `RSLS_TO_ROT_MS`（5–35 m/s）。`RSLS_LIFT_V_LO` 为 8–34、`HI` 为 9–35 m/s，且 HI 至少比 LO 高 1 m/s。正常参数待确认上锁才重新加载。软件地面锁单独实时读取并过阶段判定。
+- **校零和估计。** 校零仅把偏航圆均值用于诊断，偏航偏置固定 0，保留滚俯、静止、采样、写前写后上锁检查与回滚。`airspeed_selector` 使用 [AirspeedIndex.hpp](src/modules/airspeed_selector/AirspeedIndex.hpp) 校验上个及当前索引，物理编号须在 1 到已接入数内且不超过数组容量。−1、0 和无传感器情况的物理诊断为 NaN，保留有效的非物理空速源语义。
+- **任务停摆。** 首次尝试受控解锁写入前即置观察位，`published` 仅在电机与舵两个话题均发布成功时推进代数。独立 `ioLoop` 发现该代数停顿 ≥30 ms 后锁存、尝试发布两路 NaN，需新鲜的 Commander 上锁报告才清除。用 `output_seq / timeouts / latched` 诊断。此监控不能检测置观察位前的启动停摆，不能证明下游 PWM、ESC、机械动作安全，控制和 I/O 同停还需独立硬件看门狗及失信号保护。
+- **计算预算。** [工作队列配置](platforms/common/include/px4_platform_common/px4_work_queue/WorkQueueManager.hpp) 通过按名创建机制建立同优先级的 `wq:rsls_ctrl`，栈 8,192 B。`_work`、`NewSls::work_` 和 `DecoderScratch` 为实例私有，矩阵用引用与输出参数。常量在初始化/切换架构时核验，动态输入仍逐拍检查。该版 7-Nano ELF 在指定的 WorkQueueRunner 到矩阵叶子调用链上，MODE 2 两条各 1,088 B，MODE 1 C0 为 928 B。静态路径不含其他分支和中断。`task_spawn` 的单实例分配从 25,928 B 增至 28,760 B。加上新栈和 HPWORK 增量，三项合计多申请 12,816 B，另有调度和分配器开销。实板需测高水位、最小剩余堆及最坏调度延迟。
+
+### 1.7 实板跟随的最小变更方案（未启用）
+
+[仿真辅助模块](Tools/simulation/chainwing/modules-sim/src/rsls_manual_tools/RslsManualTools.cpp) 只在 SITL 存在。参见 [模式需求](src/modules/commander/ModeUtil/mode_requirements.cpp)、[模式检查](src/modules/commander/HealthAndArmingChecks/checks/modeCheck.cpp) 和 [遥控检查](src/modules/commander/HealthAndArmingChecks/checks/rcAndDataLinkCheck.cpp)。翼板无本地操纵源时，仅提交普通解锁请求不能保证 Commander 进入就绪。此次保留拒绝路径，未给通用手动模式添加例外。
+
+后续优先评估通过 `register_ext_component_request` 注册仅机架 40099、板号 1–4 可用的专用从板模式，走 Commander 正常模式选择与 `arming_check_reply`。仅该模式在确认有可靠 C0 操纵来源后才可不要求本地手动杆源。保留本地硬锁、急停、姿态和陀螺健康、板号/架构一致、校零一致、新鲜上锁沿和双向合法 CAN 检查。未注册、检查超时或重启均不得继承先前授权。验证持锁启动、先翼后主、先主后翼、单翼拒绝、C0 复位、空中断链及重新入网，再评估资源和操作规程。不得用强制解锁、伪造 RC 或删除全局检查解决。
 
 ## 2. EKF2 姿态隔离与地面重力融合
 
@@ -136,7 +168,7 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 | `EKF/aid_sources/gravity/gravity_fusion.cpp`、`EKF/control.cpp` | 按最新 IMU 时钟复核重力许可，独立处理静态更新复位，避免只依赖延迟标志。初始对准与后续连续重力融合分开 |
 | `EKF/aid_sources/fake_pos_control.cpp`、`EKF/aid_sources/range_finder/range_height_fusion.cpp` | 为伪水平位置与测距更新增加来源标记。测距只在 `update_height` 为真时沿高度辅助分支处理，避免误伤单纯的地形估计 |
 | [EKF/ekf.h](src/modules/ekf2/EKF/ekf.h)、[EKF/ekf_helper.cpp](src/modules/ekf2/EKF/ekf_helper.cpp) | 集中判定位掩码，在 Joseph 协方差更新前清除非位置、速度分量的卡尔曼增益。状态修正跳过四元数与偏置等项，隔离观测内不再通过方差限幅引入间接修正。预测路径继续维持方差约束 |
-| `test/CMakeLists.txt`、[隔离测试](src/modules/ekf2/test/test_EKF_height_attitude_isolation.cpp) | 单独注册 PX4 的 EKF 测试，覆盖高度与伪位置、协方差半正定性、位组合、地面/空中差异、加速误判静止、陀螺学习恢复和重力许可。此套 GTest 与控制器的九项 Host CTest 分开计数 |
+| `test/CMakeLists.txt`、[隔离测试](src/modules/ekf2/test/test_EKF_height_attitude_isolation.cpp) | 单独注册 PX4 的 EKF 测试，覆盖高度与伪位置、协方差半正定性、位组合、地面/空中差异、加速误判静止、陀螺学习恢复和重力许可。此套 GTest 与控制器的18 项 Host CTest 分开计数 |
 
 ### 2.2 如何区分 C0 和翼板
 
@@ -156,13 +188,14 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 
 ## 4. CUAV 7-Nano 板级支持
 
-板卡为 STM32H753II，配置入口在 [boards/cuav/7-nano](boards/cuav/7-nano/)。**仓库根目录有四个固件差异文件。** [timer_config.cpp](boards/cuav/7-nano/src/timer_config.cpp) 沿用上游的物理定时器映射，两个版本的 Git blob 均为 `beee94fbf05cb43d085fd0f9321282e682dc5048`。频率和功能分配来自启动参数，不能将上游映射文件列作第 86 个改动。
+板卡为 STM32H753II，配置入口在 [boards/cuav/7-nano](boards/cuav/7-nano/)。**7-Nano 板级目录有五个固件差异文件。** [timer_config.cpp](boards/cuav/7-nano/src/timer_config.cpp) 沿用上游的物理定时器映射，两个版本的 Git blob 均为 `beee94fbf05cb43d085fd0f9321282e682dc5048`。频率和功能分配来自启动参数，上游映射文件不计为本项目修改。
 
 | 板级改动 | 内容与原因 |
 |---|---|
 | [default.px4board](boards/cuav/7-nano/default.px4board) | 编入 RSLS 与 `PWM_OUT_SIM`。移除标准分配器、多套通用飞行控制、标准 UAVCAN、以太网和部分外设。给五板专用栈腾出 Flash，避免重复控制与总线驱动争用。这份目标固件按 40099 裁剪，切到普通机架不能恢复已经裁掉的模块 |
 | [init/rc.board_defaults](boards/cuav/7-nano/init/rc.board_defaults) | 仅对 40099 设定舵机、电机、逻辑电平和原有 50 Hz 到 333 Hz 的定向迁移。其他明确保存的舵机频率保留 |
-| [init/rc.board_mavlink](boards/cuav/7-nano/init/rc.board_mavlink) | 仅当机架为 40099 且 `SYS_HITL=1` 时，配置 HIL 执行器、系统号 1–5 和 UDP 端口 14561–14565。按板拆分可防止五个数据源在回环中串线 |
+| [init/rc.board_mavlink](boards/cuav/7-nano/init/rc.board_mavlink) | 仅当机架为 40099 且 `SYS_HITL=1` 时设置 HIL 映射、系统号 1–5，不启动未配置的 UDP 链路 |
+| [init/rc.board_sensors](boards/cuav/7-nano/init/rc.board_sensors) | 保留传感器启动和 PWM 电平应用，去除无网口镜像的网络初始化 |
 | [nuttx-config/nsh/defconfig](boards/cuav/7-nano/nuttx-config/nsh/defconfig) | 启用网络 CAN、扩展 ID、CAN FD、套接字选项、接口索引和 FDCAN1/2，仲裁 1 Mbit/s、数据 2 Mbit/s，两路一致。裁剪原以太网/DHCP/TCP 等配置并保留 UDP，以容纳双路实时帧和保留的网络功能 |
 
 ### 4.1 输出通道与电平
@@ -177,7 +210,11 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 
 ### 4.2 HITL 的硬件边界
 
-已验收的 `rc.board_mavlink` 在 HITL 分支调用 `netman update`。该目标同时关闭 `CONFIG_SYSTEMCMDS_NETMAN` 与 `CONFIG_BOARD_ETHERNET`，内核的 UDP 支持本身不提供可用的实板网口。实机 HITL 前需单独评估网络初始化和实际传输接口。为保持 `f083c4d` 一致，本次保留这一配置。Linux 五个 UDP 对端的回环通过只能说明主机端协议和数据交换通过。
+默认镜像没有 NETMAN 和 ETHMAC。板级脚本不再执行 `netman update` 或预设不存在的板载 UDP 链路。`SYS_HITL=1` 仍保留硬锁和虚拟执行器映射。不能据此假定 RSLS 有实物输出或已经能跑真板 HIL。Linux 五端回环只验证主机端协议。
+
+恢复有线 HIL 需要单独板型或构建变体。以同版本上游 7-Nano 为参照，在 `default.px4board` 复核 `CONFIG_BOARD_ETHERNET=y` 和 `CONFIG_SYSTEMCMDS_NETMAN=y`，在 `nuttx-config/nsh/defconfig` 恢复 `CONFIG_STM32H7_ETHMAC=y`、`CONFIG_ETH0_PHY_LAN8742A=y`、`CONFIG_NETDEV_PHY_IOCTL=y`、`CONFIG_NET_ETH_PKTSIZE=1518`、`CONFIG_STM32H7_PHY_POLLING=y`、`CONFIG_STM32H7_PHYSR=31`、`CONFIG_STM32H7_PHYSR_100MBPS=0x8`、`CONFIG_STM32H7_PHYSR_SPEED=0x8`、`CONFIG_STM32H7_PHYSR_FULLDUPLEX=0x10`、`CONFIG_STM32H7_PHYSR_MODE=0x10`。根据实际网络复查 IPv4、UDP、地址分配、启动顺序、板号与各自 MAVLink 端点、PHY 接线及 Flash。须独立区分虚拟输出与物理禁止，不能删除 `hardLock()` 来取数。
+
+`CONFIG_STM32H7_FDCAN_HPWORK=y` 将 FDCAN 回调从 LPWORK（优先级 50，1,632 B）切到 HPWORK（249，栈从 1,280 B 调到 3,072 B），LPWORK 未提权。HPWORK 仍是共享队列，需在双路满载、错误重发和日志并发下测最坏延迟、栈余量与其他驱动饥饿。
 
 ## 5. SITL 板级配置、机架启动与构建
 
@@ -249,7 +286,7 @@ git -C "$UPSTREAM" add -A && git -C "$UPSTREAM" write-tree
 | `integral_hold_mask` | `uint8` | 积分保持位图，位 0 为滚转，位 1 为俯仰 |
 | `yaw_ekf_rad` | `float32` | 校零处理前的本板偏航角 |
 | `yaw_common_rad` | `float32` | 应用当前校零偏置后的偏航角 |
-| `can_innovation_clip_count` | `uint8` | 预留，原定义为 CAN 新息裁剪次数 |
+| `can_innovation_clip_count` | `uint8` | 预留，评分工具以 `not_instrumented` 标记，不给出次数 |
 | `differential_scale` | `float32` | 电机差动量在剩余可用推力内的缩放比例 |
 | `velocity_yaw_offset_rad` | `float32` | 预留，原定义为速度坐标的偏航偏置 |
 | `velocity_frd` | `float32[3]` | 传入控制器的机体前、右、下速度向量 |
@@ -383,7 +420,7 @@ C0 在两种 Xin2 架构共用的诊断。保留原消息名、字段与顺序�
 
 ## 7. 逐文件差异索引
 
-路径相对 PX4 根目录，按上游差异顺序排列。计数仅包含固件差异，合计新增文件 57 个、修改文件 28 个。行数由当前带批注补丁的 `git apply --numstat` 统计，含自动导出的矩阵头。点击路径可直接打开实际文件。
+路径相对 PX4 根目录，按上游差异顺序排列。计数仅包含固件差异，合计新增文件 60 个、修改文件 31 个。行数由当前带批注补丁的 `git apply --numstat` 统计，含自动导出的矩阵头。点击路径可直接打开实际文件。
 
 | 路径 | 性质 | 增行 | 删行 | 改动及原因 |
 |---|---|---:|---:|---|
@@ -395,16 +432,20 @@ C0 在两种 Xin2 架构共用的诊断。保留原消息名、字段与顺序�
 | [`ROMFS/px4fmu_common/init.d/airframes/CMakeLists.txt`](ROMFS/px4fmu_common/init.d/airframes/CMakeLists.txt) | 修改 | +5 | −0 | 条件打包通用 40099，供 NuttX 直接使用以及 POSIX 启动脚本引用。 |
 | [`ROMFS/px4fmu_common/init.d/rc.fw_apps`](ROMFS/px4fmu_common/init.d/rc.fw_apps) | 修改 | +15 | −12 | 仅对 40099 选择 RSLS 并跳过标准分配与调参，防止对执行器的重复控制。 |
 | [`boards/cuav/7-nano/default.px4board`](boards/cuav/7-nano/default.px4board) | 修改 | +16 | −25 | 选择 RSLS、模拟 PWM 并裁去闲置通用控制链和外设，释放 Flash 及总线资源。 |
-| [`boards/cuav/7-nano/init/rc.board_defaults`](boards/cuav/7-nano/init/rc.board_defaults) | 修改 | +27 | −0 | 为机架配置 PWM 组频率、电平和功能，仅迁移旧 50 Hz，避免覆盖其他已保存频率。 |
-| [`boards/cuav/7-nano/init/rc.board_mavlink`](boards/cuav/7-nano/init/rc.board_mavlink) | 新增 | +37 | −0 | 按板号设置 HITL 的 HIL 通道与 UDP 标识，使主机区分各板。实板网络限制见第 4 节。 |
-| [`boards/cuav/7-nano/nuttx-config/nsh/defconfig`](boards/cuav/7-nano/nuttx-config/nsh/defconfig) | 修改 | +18 | −20 | 打开 STM32H753 双 FDCAN、扩展帧和套接字，匹配两路 1/2 Mbit/s 通信。 |
+| [`boards/cuav/7-nano/init/rc.board_defaults`](boards/cuav/7-nano/init/rc.board_defaults) | 修改 | +28 | −8 | 为机架配置 PWM 组频率、电平和功能，仅迁移旧 50 Hz，避免覆盖其他已保存频率。 |
+| [`boards/cuav/7-nano/init/rc.board_mavlink`](boards/cuav/7-nano/init/rc.board_mavlink) | 新增 | +28 | −0 | 保留按板区分的 HIL 标识与虚拟映射，移除默认镜像不可用的以太网入口。 |
+| [`boards/cuav/7-nano/init/rc.board_sensors`](boards/cuav/7-nano/init/rc.board_sensors) | 修改 | +1 | −1 | 移除未编入的网络工具调用，保留传感器和 PWM 电平初始化。 |
+| [`boards/cuav/7-nano/nuttx-config/nsh/defconfig`](boards/cuav/7-nano/nuttx-config/nsh/defconfig) | 修改 | +21 | −21 | 启用双 FDCAN 和扩展帧，将驱动回调移到 3,072 B 的 HPWORK，减少低优先级拥塞。 |
 | [`boards/px4/sitl/default.px4board`](boards/px4/sitl/default.px4board) | 修改 | +2 | −0 | 使默认的 PX4 SITL 也能启动 RSLS，用同一模块对照板端和仿真。 |
 | [`msg/CMakeLists.txt`](msg/CMakeLists.txt) | 修改 | +6 | −0 | 加入五条消息的生成清单，使 uORB 头文件和日志类型随固件共同编译。 |
 | [`msg/RslsCanStatus.msg`](msg/RslsCanStatus.msg) | 新增 | +16 | −0 | 分列收发错误、重组、重复、心跳与失联，便于定位两路通信问题。 |
-| [`msg/RslsCtrlStatus.msg`](msg/RslsCtrlStatus.msg) | 新增 | +52 | −0 | 将调度、参考、快慢输出、保护状态和执行时间对齐到采样点，支持跨板追踪。 |
+| [`msg/RslsCtrlStatus.msg`](msg/RslsCtrlStatus.msg) | 新增 | +53 | −0 | 将调度、参考、快慢输出、保护状态和执行时间对齐到采样点，支持跨板追踪。 |
 | [`msg/RslsIntegralGateStatus.msg`](msg/RslsIntegralGateStatus.msg) | 新增 | +25 | −0 | 记录积分门控阶段、气压与空速资格、计时和复飞，使误触发可以重放。 |
 | [`msg/RslsXin1Status.msg`](msg/RslsXin1Status.msg) | 新增 | +38 | −0 | 保持既有 ULog 接口并承载 Xin2 的空速、积分、推力及地面诊断，避免旧工具断链。 |
 | [`msg/RslsZeroCalStatus.msg`](msg/RslsZeroCalStatus.msg) | 新增 | +24 | −0 | 记录校零前后姿态、保存和回滚掩码，区分采样失败与多板提交失败。 |
+| [`platforms/common/include/px4_platform_common/px4_work_queue/WorkQueueManager.hpp`](platforms/common/include/px4_platform_common/px4_work_queue/WorkQueueManager.hpp) | 修改 | +2 | −0 | 定义与 rate_ctrl 同优先级的专用队列，为五板计算留独立的 8 KiB 栈。 |
+| [`src/modules/airspeed_selector/AirspeedIndex.hpp`](src/modules/airspeed_selector/AirspeedIndex.hpp) | 新增 | +10 | −0 | 统一实传感器索引、数量和容量判定，供飞控及边界测试复用。 |
+| [`src/modules/airspeed_selector/airspeed_selector_main.cpp`](src/modules/airspeed_selector/airspeed_selector_main.cpp) | 修改 | +15 | −5 | 保护旧、新索引的数组读取，未选物理传感器时把滤波诊断显式置为无效。 |
 | [`src/modules/ekf2/EKF/aid_sources/fake_pos_control.cpp`](src/modules/ekf2/EKF/aid_sources/fake_pos_control.cpp) | 修改 | +9 | −3 | 阻断不可信静止标志带来的强伪位置约束，并标记其观测来源以便限制修正范围。 |
 | [`src/modules/ekf2/EKF/aid_sources/gravity/gravity_fusion.cpp`](src/modules/ekf2/EKF/aid_sources/gravity/gravity_fusion.cpp) | 修改 | +13 | −1 | 同时检查上锁、静止、地面、新鲜窗口和融合许可，降低机动加速度误校正倾角的风险。 |
 | [`src/modules/ekf2/EKF/aid_sources/range_finder/range_height_fusion.cpp`](src/modules/ekf2/EKF/aid_sources/range_finder/range_height_fusion.cpp) | 修改 | +2 | −1 | 向通用测量更新传递是否修正高度，分开处理测距高度辅助与地形更新。 |
@@ -422,18 +463,18 @@ C0 在两种 Xin2 架构共用的诊断。保留原消息名、字段与顺序�
 | [`src/modules/logger/logged_topics.cpp`](src/modules/logger/logged_topics.cpp) | 修改 | +7 | −0 | 收录两条常用状态和三条可选状态，便于联合复核总线、控制、门控与校零。 |
 | [`src/modules/mavlink/mavlink_receiver.cpp`](src/modules/mavlink/mavlink_receiver.cpp) | 修改 | +3 | −2 | 在 40099 的 HIL 路径停发合成电池，避免与外部 6S 电源遥测竞争。 |
 | [`src/modules/mavlink/mavlink_receiver.h`](src/modules/mavlink/mavlink_receiver.h) | 修改 | +3 | −1 | 接入 SYS_AUTOSTART 参数，将 HIL 电池处理限制在指定机架。 |
-| [`src/modules/rsls_dualrate_ctrl/CMakeLists.txt`](src/modules/rsls_dualrate_ctrl/CMakeLists.txt) | 新增 | +69 | −0 | 按目标选择实板或仿真传输，并提供共用计算库与九个主机测试，保持数值路径一致。 |
+| [`src/modules/rsls_dualrate_ctrl/CMakeLists.txt`](src/modules/rsls_dualrate_ctrl/CMakeLists.txt) | 新增 | +80 | −0 | 按目标选择实板或仿真传输，并提供共用计算库与九个主机测试，保持数值路径一致。 |
 | [`src/modules/rsls_dualrate_ctrl/Kconfig`](src/modules/rsls_dualrate_ctrl/Kconfig) | 新增 | +4 | −0 | 为各板提供编译开关，让配置系统识别新模块。 |
-| [`src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp`](src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp) | 新增 | +1259 | −0 | 连接采样、架构选择、五板协作、起降门控与执行器发布，形成唯一的控制调度入口。 |
-| [`src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp`](src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp) | 新增 | +215 | −0 | 集中声明工作队列、通信快照、订阅发布接口和跨拍状态，分开实时计算与 I/O 生命周期。 |
+| [`src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp`](src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.cpp) | 新增 | +1423 | −0 | 接入独立队列、舵机和动力许可、独立 RC 订阅、机间否决、慢拍寿命与失联恢复，防止旧命令续期。 |
+| [`src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp`](src/modules/rsls_dualrate_ctrl/RslsDualRateCtrl.hpp) | 新增 | +240 | −0 | 集中实例工作区、分板状态和跨线程发布观察量，避免共享临时量及快慢环订阅彼此干扰。 |
 | [`src/modules/rsls_dualrate_ctrl/RslsZeroCal.cpp`](src/modules/rsls_dualrate_ctrl/RslsZeroCal.cpp) | 新增 | +475 | −0 | 把遥控校零、全板安全回执和本地应用动作接入模块，避免在未确认上锁时更新偏置。 |
 | [`src/modules/rsls_dualrate_ctrl/ZeroCalStorage.cpp`](src/modules/rsls_dualrate_ctrl/ZeroCalStorage.cpp) | 新增 | +150 | −0 | 在低优先级任务中复查截止时间并持久化偏置，写入失败时回滚，降低对控制线程的阻塞。 |
 | [`src/modules/rsls_dualrate_ctrl/ZeroCalStorage.hpp`](src/modules/rsls_dualrate_ctrl/ZeroCalStorage.hpp) | 新增 | +68 | −0 | 定义带序号的保存请求、结果与忙标志，让调用者能识别过期或并发写入。 |
 | [`src/modules/rsls_dualrate_ctrl/can/BoardPackets.hpp`](src/modules/rsls_dualrate_ctrl/can/BoardPackets.hpp) | 新增 | +111 | −0 | 把参考、命令、兼容字段和新息组装为固定长度的 FD 记录，限制每个时隙的帧数。 |
 | [`src/modules/rsls_dualrate_ctrl/can/CanProtocol.hpp`](src/modules/rsls_dualrate_ctrl/can/CanProtocol.hpp) | 新增 | +376 | −0 | 集中规定板号、位布局、量化、序号、校验和总线预算，避免两种平台自行解释协议。 |
-| [`src/modules/rsls_dualrate_ctrl/can/DualCanTransport.hpp`](src/modules/rsls_dualrate_ctrl/can/DualCanTransport.hpp) | 新增 | +26 | −0 | 统一镜像或单主路的路由选择，保证一组 C0 记录沿一致线路送出。 |
+| [`src/modules/rsls_dualrate_ctrl/can/DualCanTransport.hpp`](src/modules/rsls_dualrate_ctrl/can/DualCanTransport.hpp) | 新增 | +48 | −0 | 统一生产路由与主机断言，以连续副路有效进展处理主路从未可用的冷启动。 |
 | [`src/modules/rsls_dualrate_ctrl/can/FullSpanCan.cpp`](src/modules/rsls_dualrate_ctrl/can/FullSpanCan.cpp) | 新增 | +129 | −0 | 按来源和时隙合并参考、重力、陀螺与新息，拒收错板、乱序与重复内容。 |
-| [`src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp`](src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp) | 新增 | +246 | −0 | 定义全翼帧的编解码、接收状态及相位对齐，保证不同板能比较同一轮观测。 |
+| [`src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp`](src/modules/rsls_dualrate_ctrl/can/FullSpanCan.hpp) | 新增 | +242 | −0 | 定义全翼帧的编解码、接收状态及相位对齐，保证不同板能比较同一轮观测。 |
 | [`src/modules/rsls_dualrate_ctrl/can/ICanTransport.hpp`](src/modules/rsls_dualrate_ctrl/can/ICanTransport.hpp) | 新增 | +50 | −0 | 给硬件与主机传输提供共同的收发和描述符接口，隔离平台差异。 |
 | [`src/modules/rsls_dualrate_ctrl/can/PeerLinkMonitor.hpp`](src/modules/rsls_dualrate_ctrl/can/PeerLinkMonitor.hpp) | 新增 | +39 | −0 | 把新鲜消息汇总为五板位图和对端失效标志，供闭环许可与保护逻辑判断。 |
 | [`src/modules/rsls_dualrate_ctrl/can/Reassembly.cpp`](src/modules/rsls_dualrate_ctrl/can/Reassembly.cpp) | 新增 | +85 | −0 | 检查分片超时、序号和一致性，在收齐后再提交，避免混用不同周期的数据。 |
@@ -442,18 +483,19 @@ C0 在两种 Xin2 架构共用的诊断。保留原消息名、字段与顺序�
 | [`src/modules/rsls_dualrate_ctrl/can/TxWake.hpp`](src/modules/rsls_dualrate_ctrl/can/TxWake.hpp) | 新增 | +52 | −0 | 用非阻塞 eventfd 唤醒 Linux 发送线程，减少仅靠定期轮询带来的等待。 |
 | [`src/modules/rsls_dualrate_ctrl/can/UdpMulticastCanTransport.cpp`](src/modules/rsls_dualrate_ctrl/can/UdpMulticastCanTransport.cpp) | 新增 | +105 | −0 | 通过本地多播承载两路 CAN FD 数据，让无 CAN 硬件的五个 SITL 实例共用接收逻辑。 |
 | [`src/modules/rsls_dualrate_ctrl/core/AirBaroVelocity.hpp`](src/modules/rsls_dualrate_ctrl/core/AirBaroVelocity.hpp) | 新增 | +107 | −0 | 组合空速、气压变化与姿态，分别标明机体速度通道的可信度，避免使用无效观测。 |
+| [`src/modules/rsls_dualrate_ctrl/core/ControlGuard.hpp`](src/modules/rsls_dualrate_ctrl/core/ControlGuard.hpp) | 新增 | +142 | −0 | 统一控制权限、慢舵和电机时效、参数修正、滑翔混合与独立超时判断。 |
 | [`src/modules/rsls_dualrate_ctrl/core/ControlUtils.hpp`](src/modules/rsls_dualrate_ctrl/core/ControlUtils.hpp) | 新增 | +29 | −0 | 统一时间和角度单位、摇杆归一化与有限值保护，防止非法油门进入执行器计算。 |
-| [`src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp`](src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp) | 新增 | +480 | −0 | 实现滤波、前馈、积分、差动与集中和分布式慢响应，集中约束历史数据和输出边界。 |
-| [`src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp`](src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp) | 新增 | +141 | −0 | 定义空气数据、推力需求、环形历史和控制器接口，让板端和主机复用同一计算逻辑。 |
+| [`src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp`](src/modules/rsls_dualrate_ctrl/core/FlightLogic.cpp) | 新增 | +495 | −0 | 实现滤波、前馈、积分、差动与集中和分布式慢响应，集中约束历史数据和输出边界。 |
+| [`src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp`](src/modules/rsls_dualrate_ctrl/core/FlightLogic.hpp) | 新增 | +156 | −0 | 定义空气数据、推力需求、环形历史和控制器接口，让板端和主机复用同一计算逻辑。 |
 | [`src/modules/rsls_dualrate_ctrl/core/Platform.hpp`](src/modules/rsls_dualrate_ctrl/core/Platform.hpp) | 新增 | +82 | −0 | 提供固定容量数组与数学兼容层，适配 NuttX 的精简 C++ 环境并保持主机可测。 |
 | [`src/modules/rsls_dualrate_ctrl/core/SimSlowSlot.hpp`](src/modules/rsls_dualrate_ctrl/core/SimSlowSlot.hpp) | 新增 | +29 | −0 | 按架构周期接受真实采样，在仿真错过标称首拍时仍避免重复慢计算。 |
 | [`src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.cpp`](src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.cpp) | 新增 | +252 | −0 | 以实际时间和多源资格管理滑跑、爬升、空中、着陆与复飞，避免低速积分累积。 |
-| [`src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.hpp`](src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.hpp) | 新增 | +103 | −0 | 分开内部状态和板间阶段，约定高度、空速、油门、锁定及计时输入。 |
-| [`src/modules/rsls_dualrate_ctrl/core/Xin1Control.cpp`](src/modules/rsls_dualrate_ctrl/core/Xin1Control.cpp) | 新增 | +219 | −0 | 以重力方向和相对角速度解码关节运动，减少独立绝对偏航误差对翼段状态的影响。 |
-| [`src/modules/rsls_dualrate_ctrl/core/Xin1Control.hpp`](src/modules/rsls_dualrate_ctrl/core/Xin1Control.hpp) | 新增 | +61 | −0 | 保留两种模式共用的几何、测量与解码接口，使已有调用方继续使用同一类型。 |
+| [`src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.hpp`](src/modules/rsls_dualrate_ctrl/core/TakeoffIntegralGate.hpp) | 新增 | +116 | −0 | 分开内部状态和板间阶段，约定高度、空速、油门、锁定及计时输入。 |
+| [`src/modules/rsls_dualrate_ctrl/core/Xin1Control.cpp`](src/modules/rsls_dualrate_ctrl/core/Xin1Control.cpp) | 新增 | +249 | −0 | 以重力及角速率解码相邻段，矩阵改用引用和输出参数，避免深调用额外副本。 |
+| [`src/modules/rsls_dualrate_ctrl/core/Xin1Control.hpp`](src/modules/rsls_dualrate_ctrl/core/Xin1Control.hpp) | 新增 | +70 | −0 | 保留两种模式共用的几何、测量与解码接口，使已有调用方继续使用同一类型。 |
 | [`src/modules/rsls_dualrate_ctrl/core/Xin1SitlBus.cpp`](src/modules/rsls_dualrate_ctrl/core/Xin1SitlBus.cpp) | 新增 | +171 | −0 | 用共享内存和原子序号在同一时隙交换样本，拒绝跨拍或写入未完成的数据。 |
 | [`src/modules/rsls_dualrate_ctrl/core/Xin1SitlBus.hpp`](src/modules/rsls_dualrate_ctrl/core/Xin1SitlBus.hpp) | 新增 | +31 | −0 | 规定仿真样本、空速与电源通道接口，避免仿真特有依赖进入硬件传输。 |
-| [`src/modules/rsls_dualrate_ctrl/core/ZeroCal.hpp`](src/modules/rsls_dualrate_ctrl/core/ZeroCal.hpp) | 新增 | +326 | −0 | 实现开关迟滞、静态采样、资格校验和协调器，防止抖动或运动中触发错误校零。 |
+| [`src/modules/rsls_dualrate_ctrl/core/ZeroCal.hpp`](src/modules/rsls_dualrate_ctrl/core/ZeroCal.hpp) | 新增 | +326 | −0 | 协调五板校零交易，偏航仅作诊断，保留滚俯否决及保存失败回滚。 |
 | [`src/modules/rsls_dualrate_ctrl/core/ZeroCalWire.hpp`](src/modules/rsls_dualrate_ctrl/core/ZeroCalWire.hpp) | 新增 | +133 | −0 | 定义校零事务序号、握手、命令和回执载荷，让各板能核对同一次提交。 |
 | [`src/modules/rsls_dualrate_ctrl/core/data_profiles/ProfileNewRearWing.hpp`](src/modules/rsls_dualrate_ctrl/core/data_profiles/ProfileNewRearWing.hpp) | 新增 | +2752 | −0 | 固定新后翼的配平、几何、尺度和 X/U/D 系数，使固件与 MATLAB 基准采用同一数据。 |
 | [`src/modules/rsls_dualrate_ctrl/core/data_profiles/RslsCommonConfig.hpp`](src/modules/rsls_dualrate_ctrl/core/data_profiles/RslsCommonConfig.hpp) | 新增 | +55 | −0 | 统一合法架构、周期比、端口及观测列映射，防止非法值截断和板序误用。 |
@@ -462,13 +504,14 @@ C0 在两种 Xin2 架构共用的诊断。保留原消息名、字段与顺序�
 | [`src/modules/rsls_dualrate_ctrl/core/rsls_core.hpp`](src/modules/rsls_dualrate_ctrl/core/rsls_core.hpp) | 新增 | +133 | −0 | 声明传感器、操纵、参考及看门狗接口，使快慢任务共享明确的数据结构。 |
 | [`src/modules/rsls_dualrate_ctrl/core/watchdog_v3b.cpp`](src/modules/rsls_dualrate_ctrl/core/watchdog_v3b.cpp) | 新增 | +77 | −0 | 按真实时间累计故障并控制退出和恢复权重，使两种慢周期保持等效的保护时长。 |
 | [`src/modules/rsls_dualrate_ctrl/module.yaml`](src/modules/rsls_dualrate_ctrl/module.yaml) | 新增 | +28 | −0 | 按板号向配置工具描述舵机和电机数量，避免把翼板当作双电机中心板。 |
-| [`src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c`](src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c) | 新增 | +509 | −0 | 提供架构、通信、门控和校零等参数的范围与默认值，明确仅有模式 1、2。 |
+| [`src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c`](src/modules/rsls_dualrate_ctrl/rsls_dualrate_ctrl_params.c) | 新增 | +556 | −0 | 定义 61 个参数，统一边界，明确低推力哨兵与零油门转向的显式许可。 |
 | [`src/modules/rsls_dualrate_ctrl/test/test_architecture.cpp`](src/modules/rsls_dualrate_ctrl/test/test_architecture.cpp) | 新增 | +94 | −0 | 检查非法模式回退、合法切换、快慢拍比和输入边界，防止旧架构重新进入。 |
-| [`src/modules/rsls_dualrate_ctrl/test/test_canfd.cpp`](src/modules/rsls_dualrate_ctrl/test/test_canfd.cpp) | 新增 | +170 | −0 | 分开验证 FD 编解码、时钟与 UDP 回环，便于区分载荷、时序和传输错误。 |
-| [`src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp`](src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp) | 新增 | +284 | −0 | 覆盖气动调度、参考、控制计算和电机输出边界，检查共享逻辑的数值行为。 |
-| [`src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp`](src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp) | 新增 | +94 | −0 | 构造全翼接收和时隙组合，验证观测配对及异常帧处理。 |
-| [`src/modules/rsls_dualrate_ctrl/test/test_hold.cpp`](src/modules/rsls_dualrate_ctrl/test/test_hold.cpp) | 新增 | +254 | −0 | 回放入场、低速、误触发和复飞条件，检验连续计时与积分保持。 |
-| [`src/modules/rsls_dualrate_ctrl/test/test_zero_cal.cpp`](src/modules/rsls_dualrate_ctrl/test/test_zero_cal.cpp) | 新增 | +283 | −0 | 验证开关、静止采样和跨板校零状态机，阻止不完整或超时事务生效。 |
+| [`src/modules/rsls_dualrate_ctrl/test/test_canfd.cpp`](src/modules/rsls_dualrate_ctrl/test/test_canfd.cpp) | 新增 | +171 | −0 | 分开验证 FD 编解码、时钟与 UDP 回环，便于区分载荷、时序和传输错误。 |
+| [`src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp`](src/modules/rsls_dualrate_ctrl/test/test_flight_logic.cpp) | 新增 | +289 | −0 | 覆盖气动调度、参考、控制计算和电机输出边界，检查共享逻辑的数值行为。 |
+| [`src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp`](src/modules/rsls_dualrate_ctrl/test/test_full_span.cpp) | 新增 | +97 | −0 | 构造全翼接收和时隙组合，验证观测配对及异常帧处理。 |
+| [`src/modules/rsls_dualrate_ctrl/test/test_hardening.cpp`](src/modules/rsls_dualrate_ctrl/test/test_hardening.cpp) | 新增 | +198 | −0 | 用九项无硬件测试锁定权限、时序、恢复、输入边界和实例隔离。 |
+| [`src/modules/rsls_dualrate_ctrl/test/test_hold.cpp`](src/modules/rsls_dualrate_ctrl/test/test_hold.cpp) | 新增 | +260 | −0 | 回放入场、低速、误触发和复飞条件，检验连续计时与积分保持。 |
+| [`src/modules/rsls_dualrate_ctrl/test/test_zero_cal.cpp`](src/modules/rsls_dualrate_ctrl/test/test_zero_cal.cpp) | 新增 | +292 | −0 | 验证开关、静止采样和跨板校零状态机，阻止不完整或超时事务生效。 |
 | [`src/modules/rsls_dualrate_ctrl/test/test_zero_cal_wire.cpp`](src/modules/rsls_dualrate_ctrl/test/test_zero_cal_wire.cpp) | 新增 | +96 | −0 | 验证校零命令与回执的编码和解码，防止与飞行字段混淆。 |
 | [`src/modules/simulation/gz_bridge/GZBridge.cpp`](src/modules/simulation/gz_bridge/GZBridge.cpp) | 修改 | +142 | −11 | 按分段订阅传感器并直送执行器，加入时钟对齐和气压、空速故障注入以复核五板闭环接口。 |
 | [`src/modules/simulation/gz_bridge/GZBridge.hpp`](src/modules/simulation/gz_bridge/GZBridge.hpp) | 修改 | +26 | −0 | 增加 Chainwing 专属的回调、样本与故障状态，避免不同实例混用桥接状态。 |
