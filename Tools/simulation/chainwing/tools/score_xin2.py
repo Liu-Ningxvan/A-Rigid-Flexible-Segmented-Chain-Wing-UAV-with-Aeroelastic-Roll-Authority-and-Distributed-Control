@@ -25,6 +25,33 @@ def nearest(t,v):return int(np.argmin(abs(t-v)))
 def get(row,x):
     k=np.flatnonzero(x)
     return row[k[0]] if len(k) else None
+# [Chainwing Xin2] 任务正常退出也可能有未达到的转角。缺测、失败和达标须分开记录。
+def ground_outcome(events, t, motors):
+    goals = {}
+    for key in ('ground_0_r', 'ground_0_l', 'ground_230_r', 'ground_230_l'):
+        if 'missed_' + key in events:
+            goals[key] = 'missed'
+        elif 'target_' + key in events:
+            goals[key] = 'reached'
+        else:
+            goals[key] = 'not_recorded'
+    span = events.get('pivot_inhibited', {})
+    peak = None
+    if 'start_s' in span and 'end_s' in span and span['end_s'] > span['start_s']:
+        samples = motors[(t >= span['start_s']) & (t <= span['end_s'])]
+        if samples.size and np.isfinite(samples).all():
+            peak = float(np.max(np.abs(samples)))
+    if peak is not None and peak > 0:
+        status = 'inhibit_failed'
+    elif 'missed' in goals.values():
+        status = 'target_missed'
+    elif peak is None or 'not_recorded' in goals.values():
+        status = 'incomplete'
+    else:
+        status = 'ok'
+    return dict(turns=goals, inhibited_motor_peak=peak, status=status)
+
+
 def score(record):
     cap=json.loads((record/'capture.json').read_text())
     if cap.get('mode') not in (1, 2) or len(cap.get('ticks', ())) < 2:
@@ -111,10 +138,11 @@ def score(record):
             K=(T(ca)>=a)&(T(ca)<=b);C=(T(ct)>=a)&(T(ct)<=b)
             if not K.any() or not C.any():continue
             seq=ca['seq'][K].astype(int);ds=np.diff(seq)%256
+            # [Chainwing Xin2] 旧字段没有生产者，不将预留的零计入裁剪成绩。
             result['can'].append(dict(n=count(K),gaps=np.sum(np.where((ds>1)&(ds<128),ds-1,0)),dup=count(ds==0),miss=ca['can_miss_count'][K].max(),
                                   mask=count(ca['heartbeat_mask'][K]!=31),rxDrop=np.ptp(ca['rx_drop_count'][K]),rxError=np.ptp(ca['rx_transport_error_count'][K]),
                                   fail=count(ct['wd_state'][C]==1),wd=changes(T(ct)[C],ct['wd_state'][C]),stale=count(ct['reference_valid'][C]==0),
-                                  lane1=count(ca['can1_lost'][K]),lane2=count(ca['can2_lost'][K]),clips=np.ptp(ct['can_innovation_clip_count'][C]),
+                                  lane1=count(ca['can1_lost'][K]),lane2=count(ca['can2_lost'][K]),clips='not_instrumented',
                                   maxTick=mx(np.diff(T(ct)[C])) if count(C)>1 else 0))
         result['grid']={k:count(rows[k][I]) for k in ('cfdspeed','cfdaoa','cfdbeta','cfdflap')}
         res['windows'][name]=result
@@ -173,6 +201,11 @@ def score(record):
         a=events['air_start']['time_s']
         window('seed_transient',a,min(t[-1],a+1.5))
     res['status']=cap.get('error','ok')
+    # [Chainwing Xin2] 原始执行错误优先。地面试验还需保留转角超时和六路禁转实测。
+    if cap.get('job') == 'ground':
+        res['ground'] = ground_outcome(events, t, m)
+        if res['status'] == 'ok':
+            res['status'] = res['ground']['status']
     res=pure(res)
     (record/'score.json').write_text(json.dumps(res,indent=1,ensure_ascii=False,allow_nan=False))
     # Compact separate slow clocks. No interpolated nor manufactured controller frames.

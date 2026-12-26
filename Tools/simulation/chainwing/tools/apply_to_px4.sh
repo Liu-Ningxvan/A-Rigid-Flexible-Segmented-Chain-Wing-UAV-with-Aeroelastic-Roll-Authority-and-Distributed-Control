@@ -22,7 +22,8 @@ if [[ $(git rev-parse HEAD) != "$base" ]]; then
     echo "Expected PX4 v1.16.0 at $base. No files changed." >&2
     exit 1
 fi
-# Paths in this pinned patch are relative to the PX4 source tree.
+# [Chainwing Xin2] 校验清单固定的整套变更，不再写死首版文件数。
+expected=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["patch_files"])' "$here/../vendor/px4_sources.json")
 matches_source() {
     local row file count=0
     while IFS= read -r -d '' row; do
@@ -30,7 +31,7 @@ matches_source() {
         cmp -s -- "$file" "$root/$file" || return 1
         ((count+=1))
     done < <(git apply --numstat -z "$patch")
-    [[ $count == 85 ]]
+    [[ $count == "$expected" && $count -gt 0 ]]
 }
 if git apply --reverse --check "$patch" 2>/dev/null && matches_source; then
     echo "Chainwing Xin2 is already applied. No files changed."

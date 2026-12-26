@@ -6,7 +6,7 @@
 
 **一次普通 `git clone` 就能获得已合入 Xin2 的完整 PX4 v1.16.0 主源码、所有已初始化子模块源码，以及两个目标所需的构建依赖源码。** 安装工具链后即可编译 CUAV 7-Nano 和 PX4 SITL，运行五板 Gazebo Harmonic 仿真。无需另行下载 PX4、更新子模块或应用固件补丁。
 
-> **[PX4 改了什么，为什么改](../../../CHAINWING_MODIFICATIONS.md)** · [控制器内部结构](../../../src/modules/rsls_dualrate_ctrl/README.md) · [85 个文件的代码差异](../../../docs/chainwing/px4_v1.16_chainwing.patch) · [源码来源与范围](../../../docs/chainwing/VENDORED_SOURCES.md)
+> **[PX4 改了什么，为什么改](../../../CHAINWING_MODIFICATIONS.md)** · [控制器内部结构](../../../src/modules/rsls_dualrate_ctrl/README.md) · [91 个文件的代码差异](../../../docs/chainwing/px4_v1.16_chainwing.patch) · [源码来源与范围](../../../docs/chainwing/VENDORED_SOURCES.md)
 
 中心板 C0 及四块翼板 F1、F2、R1、R2 各自测量本段运动，协同控制 10 个舵面和 6 个电机。随附的 18 自由度模型使用 2 kg 载荷，标称空速为 15 m/s。五板使用同一个固件，按 `RSLS_BOARD_ID` 分工。
 
@@ -78,7 +78,7 @@ python3 -c 'import em, kconfiglib, pymavlink, pyulog, gz.transport13, gz.msgs10.
 python3 tools/verify_px4_sources.py
 ```
 
-应看到 30 棵来源树通过校验。其中一棵是 PX4 主树，26 棵是原已初始化子模块，另有 Micro-CDR、PX4-OpticalFlow 和 KLT。上游基准 `6ea3539157ca358c70a515878b77077af7d4611d`，定制源码 `f083c4db8d18514023f121c48f897927738317ba`。未初始化的八个其他仿真器可选依赖列在[范围表](../../../docs/chainwing/VENDORED_SOURCES.md)，与下述目标无关。
+应看到 30 棵来源树通过校验。其中一棵是 PX4 主树，26 棵是原已初始化子模块，另有 Micro-CDR、PX4-OpticalFlow 和 KLT。上游基准 `6ea3539157ca358c70a515878b77077af7d4611d`，定制源码 `a693d580e607e2f00616149785d039e47711d51c`。未初始化的八个其他仿真器可选依赖列在[范围表](../../../docs/chainwing/VENDORED_SOURCES.md)，与下述目标无关。
 
 ## 3. 编译硬件固件或仿真
 
@@ -147,8 +147,14 @@ cmake --build build-gazebo --parallel 4
 ctest --test-dir build-gazebo --output-on-failure
 ```
 
-控制器主机测试为 9 项。对拍使用已导出的 MATLAB 基准文件，每种架构的 `core`、`update`、`dual` 分别比较 200 行 × 16 通道，最大绝对误差应小于 10⁻⁵。Plant/HITL 的 6 项包含五个软件 UDP 对端，Gazebo 的 7 项含同一组六项及一项插件、模型和资源检查。控制器与模型接口中的 `Xin1`、`xin0` 是兼容名称。
+控制器主机测试为 18 项。对拍使用已导出的 MATLAB 基准文件，每种架构的 `core`、`update`、`dual` 分别比较 200 行 × 16 通道，最大绝对误差应小于 10⁻⁵。Plant/HITL 的 6 项包含五个软件 UDP 对端，Gazebo 的 7 项含同一组六项及一项插件、模型和资源检查。控制器与模型接口中的 `Xin1`、`xin0` 是兼容名称。
 
-硬件网络还有单独的复核项。现有 7-Nano 目标裁剪了 NETMAN 和板载以太网，HITL 板级脚本仍引用 `netman update`，详见[硬件边界说明](../../../CHAINWING_MODIFICATIONS.md)。上述软件测试不能替代实板总线时序、供电与舵面接线、物理校零和飞行包线验证。
+7-Nano 默认构建无 NETMAN 和以太网驱动，启动脚本已移除相应网络命令。HIL 保留系统号、虚拟映射和硬锁。五端 UDP 回环无法证明实板 HIL 已可用。恢复网口所需板级选项和本地跟随的 Commander 方案见[实板边界](../../../CHAINWING_MODIFICATIONS.md)。
+
+### v2 地面试验
+
+普通会话 `RSLS_GND_PIVOT=0`。零总油门时偏航杆不应起转。有油门时只允许减推力差动。许可后的原地转向仍会产生平移，受 `RSLS_GND_MAX` 与电机上限约束。机架 40099 中可达 0.32，高于杆量缩放值 0.20。软件 `RSLS_GND_LOCK` 在已解锁 Active 无法强制回地面。`RSLS_THR_MAX=0` 只限制动力，仍可能有舵面运动，不能代替物理安全开关或急停。
+
+仅在本机隔离命名空间运行 `bash tools/xin2_isolated.sh test_ground 2 ground`，每次换新标签。脚本检查回环、五板状态和校零，再由仿真驾驶员发送模拟输入。该场景显式启用原地转向，CH6 校零与 CH7 地面开关各自消费独立的 RC 订阅。先低位满偏航，随后在零油门转向段将 CH7 置高，再撤销。观察 `pivot_inhibited` 和 `ground_0_*` 的六路实际输出，同时查 `target_*` 或 `missed_*`，不能仅据程序退出码认定转角达到目标。运行 `python3 tools/score_xin2.py test_ground` 后查看 `runs/captures/test_ground/score.json` 的 `ground.turns` 和 `ground.inhibited_motor_peak`。任一转角未到时记录 `target_missed`，禁转段有非零电机命令为 `inhibit_failed`，证据缺失为 `incomplete`，原始运行异常优先。实板保持独立硬锁、急停和本地 Commander 否决，禁止照搬模拟输入。
 
 代码许可见 [PX4 原许可](../../../docs/chainwing/PX4-LICENSE) 和各第三方目录内的版权文件。审阅补丁或给独立的上游检出应用改动时请参阅[对照步骤](../../../CHAINWING_MODIFICATIONS.md)。

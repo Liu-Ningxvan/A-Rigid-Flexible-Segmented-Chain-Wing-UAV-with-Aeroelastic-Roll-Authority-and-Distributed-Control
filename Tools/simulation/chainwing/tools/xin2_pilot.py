@@ -47,6 +47,8 @@ class RawSwitch:
         self.tx=MAV.MAVLink(self,srcSystem=252,srcComponent=190)
         self.rx=MAV.MAVLink(None)
         self.rx.robust_parsing=True
+        # [Chainwing Xin2] 隔离滑跑夹具使用 CH7 单独授权，CH6 校零开关保持独立。
+        self.pivot_pwm=LOW
         self.pwm=LOW
         self.channel=channel
         self.stop=Event()
@@ -67,6 +69,7 @@ class RawSwitch:
                     self.tx.heartbeat_send(MAV.MAV_TYPE_GCS,MAV.MAV_AUTOPILOT_INVALID,0,0,MAV.MAV_STATE_ACTIVE)
                     last=now
                 channels=[1500,1500,1000,1500,1000,LOW,1000,1000]
+                channels[6]=self.pivot_pwm
                 channels[self.channel-1]=self.pwm
                 self.tx.rc_channels_override_send(1,1,*channels)
                 while True:

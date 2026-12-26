@@ -119,6 +119,9 @@ def main():
         raise RuntimeError('Existing simulation or run')
     record.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', XIN2_ACCEPT_TRACE='1')
+    # [Chainwing Xin2] 只有隔离地面试验显式启用原地转向；普通启动默认禁止。
+    if job == 'ground':
+        env.update(PX4_PARAM_RSLS_GND_PIVOT='1', PX4_PARAM_RSLS_GND_LK_CH='7')
     command = [str(RUNTIME / 'scripts' / f'run_xin2_mode{mode}.sh'),
                '--speed', os.getenv('XIN2_SPEED','1'), '--run-dir', str(run)]
     if job not in GROUND:
@@ -147,6 +150,11 @@ def main():
                 pilot = Pilot(run)
                 pilot.samples = []
                 pilot.check(mode)
+                if job == 'ground':
+                    for key, value in (('RSLS_GND_PIVOT',1), ('RSLS_GND_LK_CH',7)):
+                        if int(pilot.px(0,'show','-q',key)) != value:
+                            raise RuntimeError(f'Ground fixture not configured: {key}')
+                    pilot.pivot_switch = wire
                 pilot.calibrate(wire)
                 pilot.start_stabilized()
                 pilot.mission(job)

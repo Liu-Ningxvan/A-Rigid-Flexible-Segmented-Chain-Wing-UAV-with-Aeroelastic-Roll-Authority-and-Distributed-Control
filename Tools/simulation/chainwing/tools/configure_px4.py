@@ -62,7 +62,8 @@ add_custom_target(ver_gen ALL)
 #define PX4_GIT_TAG_STR "{tag}"
 #define PX4_GIT_BRANCH_NAME "{LOCK['branch']}"
 #define PX4_GIT_OEM_VERSION_STR ""
-#define PX4_GIT_TAG_OR_BRANCH_NAME "main"
+// [Chainwing Xin2] 与同一个清单中的固件分支一致，不能将本地验证包误标为 main。
+#define PX4_GIT_TAG_OR_BRANCH_NAME "{LOCK['branch']}"
 #define MAVLINK_LIB_GIT_VERSION_STR "{mav}"
 #define MAVLINK_LIB_GIT_VERSION_BINARY 0x{mav[:16]}
 #define NUTTX_GIT_VERSION_STR "{nuttx}"

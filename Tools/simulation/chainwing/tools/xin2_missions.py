@@ -43,11 +43,14 @@ class Missions:
         self.note('finished')
 
     def ground_test(self):
+        # [Chainwing Xin2] 先以低位满舵验证禁转，再仅对原地转向窗口给出高位许可。
+        self.hold('pivot_inhibited',.8,lambda f,w:(0,0,0,1000))
         self.hold('deadzone',1.5,lambda f,w:(0,1000,0,150))
         self.hold('release',.4,lambda f,w:(0,0,0,0))
         for speed in (0,230):
             for sign in (1,-1):
                 name='ground_'+str(speed)+('_r' if sign>0 else '_l')
+                self.pivot_switch.pivot_pwm = 1900 if speed == 0 else 1000
                 psi=self.dash.live_envelope()[26]
                 try:
                     self.hold(name,14,lambda f,w:(0,0,speed,sign*1000),lambda f,w: sign*((f[26]-psi+180)%360-180)>=90)
@@ -55,6 +58,8 @@ class Missions:
                 except RuntimeError as e:
                     if 'target not reached' not in str(e):raise
                     self.note('missed_'+name,reason=str(e))
+                finally:
+                    self.pivot_switch.pivot_pwm = 1000
                 self.hold('coast_'+name,1.7,lambda f,w:(0,0,0,0))
         self.note('finished')
 

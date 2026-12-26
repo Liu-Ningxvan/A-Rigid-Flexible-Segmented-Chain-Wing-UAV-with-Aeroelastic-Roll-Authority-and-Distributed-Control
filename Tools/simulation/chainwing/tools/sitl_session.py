@@ -57,6 +57,8 @@ def cleanup_sockets(run):
 
 def read_session(run, ready=True):
     """Refuse stale metadata, wrong binaries, or sessions without our five child processes."""
+    # [Chainwing Xin2] 与启动器 realpath 对齐，工作目录可链接至内存盘，仍核对 PID、可执行文件和五个板目录。
+    run = run.resolve(strict=True)
     if (ready and not (run / "ready").is_file()) or (run / "stopped").exists():
         raise RuntimeError("Expected a live Xin2 SITL session")
     data = json.loads((run / "session.json").read_text())

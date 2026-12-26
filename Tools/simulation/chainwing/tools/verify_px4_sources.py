@@ -87,8 +87,7 @@ def inspect_sources():
             failures.append(path + ' (missing or linked directory)')
             continue
         if path == MAIN:
-            # Check the delivered bytes first. Then remove only standalone annotation
-            # lines and reproduce the unmodified f083c4d tree, including file modes.
+            # [Chainwing Xin2] 同时核对交付原文及仅移除独立批注后的 v2 源码树，保留文件模式。
             annotated = tree(path)
             if not annotated or annotated.hex() != values['annotated_tree']:
                 failures.append('PX4 (annotated)')
@@ -107,7 +106,7 @@ def verify():
         raise SystemExit('Source tree mismatch:\n' + '\n'.join(failures))
     print(f"PX4 upstream {LOCK['upstream']} | Xin2 {LOCK['repos'][MAIN]['sha']}")
     print(f"{len(LOCK['repos'])} source trees verified, including all initialized submodules. "
-          "Annotated and original PX4 trees and patch SHA-256 match.")
+          "Annotated and normalized PX4 trees and patch SHA-256 match.")
 
 
 if __name__ == '__main__':
