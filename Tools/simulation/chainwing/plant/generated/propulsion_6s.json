@@ -1,0 +1,17 @@
+{
+  "diameter_m": 0.3047,
+  "density_kg_m3": 1.205,
+  "battery_voltage_v": 22.2,
+  "inertia_kg_m2": 0.000084,
+  "kv_rpm_per_v": 570.0,
+  "resistance_ohm": 0.125,
+  "no_load_current_a": 0.83,
+  "esc_delay_s": 0.015,
+  "restart_speed_rad_s": 2.0,
+  "restart_threshold": 0.04,
+  "restart_delay_s": 0.35,
+  "enable_sensorless_restart_delay": true,
+  "spin_dir": [1, -1, 1, -1, 1, -1],
+  "stopped_drag_coefficient": 0.025,
+  "bus_efficiency": 0.92
+}

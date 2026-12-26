@@ -1,0 +1,5 @@
+# SHA-256 covers the original MATLAB export including its Windows line endings.
+data/* -text
+data/D.hpp -diff
+data/README.md whitespace=cr-at-eol
+data/SHA256SUMS whitespace=cr-at-eol

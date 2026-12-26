@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.22)
+project(Xin0LegacyGround LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(gz-sim8 REQUIRED)
+find_package(gz-plugin2 REQUIRED COMPONENTS register)
+find_package(gz-transport13 REQUIRED)
+find_package(gz-msgs10 REQUIRED)
+get_filename_component(v4 "${CMAKE_CURRENT_SOURCE_DIR}/../plant" ABSOLUTE)
+enable_testing()
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_subdirectory("${v4}" plant_core)
+set(chainwing_core "${CMAKE_CURRENT_SOURCE_DIR}/../../../../src/modules/rsls_dualrate_ctrl/core")
+if(NOT EXISTS "${chainwing_core}/Xin1SitlBus.cpp")
+    message(FATAL_ERROR "Missing Xin2 SITL bus in the PX4 source tree.")
+endif()
+# The installed SDF resolves this plugin and the shared sample bus by their historical names.
+add_library(Xin0LegacyGround SHARED LegacyGround.cpp "${chainwing_core}/Xin1SitlBus.cpp")
+target_include_directories(Xin0LegacyGround PRIVATE "${chainwing_core}")
+target_link_libraries(Xin0LegacyGround PRIVATE xin0_model gz-sim8::core gz-plugin2::register
+    gz-transport13::core gz-msgs10::core)
+target_compile_options(Xin0LegacyGround PRIVATE -Wall -Wextra -Wpedantic)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME gazebo_fixture COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_fixture.py" "$<TARGET_FILE:Xin0LegacyGround>")

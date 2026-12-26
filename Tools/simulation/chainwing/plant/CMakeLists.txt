@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.22)
+project(ChainwingPlant LANGUAGES CXX)
+find_package(Eigen3 3.4 REQUIRED NO_MODULE)
+find_package(jsoncpp CONFIG REQUIRED)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# Preserve the library and namespace used by the shared 18-DOF plant.
+add_library(xin0_model STATIC src/Aero.cpp src/AeroGrid.cpp src/ExactPlant.cpp src/Propulsion.cpp)
+target_include_directories(xin0_model PUBLIC src generated)
+target_compile_features(xin0_model PUBLIC cxx_std_17)
+target_compile_definitions(xin0_model PUBLIC EIGEN_UNROLLING_LIMIT=0)
+target_link_libraries(xin0_model PUBLIC Eigen3::Eigen PRIVATE JsonCpp::JsonCpp)
+set_target_properties(xin0_model PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+enable_testing()
+add_executable(xin0_gate1 src/gate1.cpp)
+target_link_libraries(xin0_gate1 PRIVATE xin0_model)
+add_test(NAME gate1_matlab_ref COMMAND xin0_gate1 "${CMAKE_CURRENT_BINARY_DIR}/Gate1_MATLAB_CPP.csv")
+add_executable(test_plant_profiles tests/test_plant_profiles.cpp)
+target_link_libraries(test_plant_profiles PRIVATE xin0_model)
+add_test(NAME plant_profiles COMMAND test_plant_profiles "${CMAKE_CURRENT_SOURCE_DIR}/generated/propulsion_6s.json")
+
+add_executable(test_slip_symmetry tests/test_slip_symmetry.cpp)
+target_link_libraries(test_slip_symmetry PRIVATE xin0_model)
+add_test(NAME slipstream_symmetry COMMAND test_slip_symmetry)
+
+option(CHAINWING_HITL "Build the Linux five-board HITL runner and loopback tests" ON)
+if(CHAINWING_HITL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_subdirectory(hitl_runner)
+endif()

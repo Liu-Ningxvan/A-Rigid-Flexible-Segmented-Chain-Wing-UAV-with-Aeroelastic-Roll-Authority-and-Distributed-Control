@@ -1,0 +1,485 @@
+{
+  "version": "Xin2 R2 1797094604387",
+  "nominal_delta_CD": 0.015,
+  "frame": "FRD",
+  "derivative_source": "05c total, first 15 m/s sweep and paired F-080/F-083",
+  "raw_kinematics": [
+    [
+      -0.72782810216547633,
+      3.4001773594971711E-12,
+      0.11107623137102758
+    ],
+    [
+      2.0072855198592561E-15,
+      -0.00016012922431124732,
+      -1.1558508716067746E-13
+    ],
+    [
+      -0.086599691606797161,
+      -1.3556588527402052E-13,
+      -0.0024951299554105094
+    ]
+  ],
+  "conservation_rule": "max(requested,abs(removed)+grid+physical). For fully zeroed coefficients removed equals raw.",
+  "derivatives": [
+    {
+      "name": "Cl_beta",
+      "raw": -0.0005588151869674,
+      "nominal_total": 0,
+      "removed": -0.0005588151869674,
+      "sym_grid": 0.00015711494069437672,
+      "physical": 0.001,
+      "requested": 0.005,
+      "envelope": 0.005
+    },
+    {
+      "name": "Cn_beta",
+      "raw": 0.002661751462902,
+      "nominal_total": 0,
+      "removed": 0.002661751462902,
+      "sym_grid": 5.7170426092660229E-5,
+      "physical": 0.002,
+      "requested": 0.012,
+      "envelope": 0.012
+    },
+    {
+      "name": "CY_beta",
+      "raw": -0.01172725576253,
+      "nominal_total": -0.01173,
+      "removed": 2.7442374700009653E-6,
+      "sym_grid": 2.5288311686501921E-5,
+      "physical": 0.001,
+      "requested": 0.02,
+      "envelope": 0.02
+    },
+    {
+      "name": "Cn_r",
+      "raw": -0.003424716736165,
+      "nominal_total": -0.0024951299554105094,
+      "removed": -0.003424716736165,
+      "sym_grid": 0.0003,
+      "physical": 0.0007,
+      "requested": 0.008,
+      "envelope": 0.008
+    },
+    {
+      "name": "Cl_p",
+      "raw": -0.6712615460993,
+      "nominal_total": -0.72782810216547633,
+      "removed": 0.056566556066176332,
+      "sym_grid": 0.013425230921986,
+      "physical": 0.020137846382979,
+      "requested": 0.167815386524825,
+      "envelope": 0.167815386524825
+    },
+    {
+      "name": "Cn_p",
+      "raw": -0.08246759595037,
+      "nominal_total": -0.086599691606797161,
+      "removed": 0.0041320956564271649,
+      "sym_grid": 0.0016493519190074,
+      "physical": 0.0024740278785111,
+      "requested": 0.0206168989875925,
+      "envelope": 0.0206168989875925
+    },
+    {
+      "name": "Cl_r",
+      "raw": 0.1035078429265,
+      "nominal_total": 0.11107623137102758,
+      "removed": -0.0075683884445275768,
+      "sym_grid": 0.00207015685853,
+      "physical": 0.003105235287795,
+      "requested": 0.025876960731625,
+      "envelope": 0.025876960731625
+    },
+    {
+      "name": "Cm_q",
+      "raw": -1.408495749521,
+      "nominal_total": -1.408495749521,
+      "removed": 0,
+      "sym_grid": 0.02816991499042,
+      "physical": 0.04225487248563,
+      "requested": 0.49297351233235,
+      "envelope": 0.49297351233235
+    },
+    {
+      "name": "Cn_da",
+      "raw": 0.00388398364696,
+      "nominal_total": 0.00388398364696,
+      "removed": 0,
+      "sym_grid": 0.0003,
+      "physical": 0.0005,
+      "requested": 0.003,
+      "envelope": 0.003
+    }
+  ],
+  "table_additional_zero": [
+    "Cl_beta",
+    "Cn_beta",
+    "Cl_p",
+    "Cn_p",
+    "Cl_r",
+    "Cn_r"
+  ],
+  "Cn_da_C0": 0.000183456282181414,
+  "CY_total": [
+    -0.045,
+    -0.006
+  ],
+  "CY_symmetric": 0.02,
+  "slipstream_ref": "Powered wall minus the evaluated unpowered baseline. No direct disk wrench.",
+  "additive": [
+    {
+      "module": "A",
+      "Fx_N": 5.19406739840633E-12,
+      "Fy_N": 1.11022302462516E-16,
+      "Fz_N": 4.00177668780088E-11,
+      "Mx_Nm": 2.81162349916915E-14,
+      "My_Nm": 8.01136934569513E-13,
+      "Mz_Nm": 1.88042539871076E-15,
+      "CX": 4.2009187034868791E-14,
+      "CY": 6.235688814977838E-19,
+      "CZ": 2.24285255297122E-13,
+      "Cl": 3.5019496465372529E-17,
+      "Cm": 1.5846049142648097E-14,
+      "Cn": 2.8958538856756917E-18
+    },
+    {
+      "module": "B",
+      "Fx_N": 0.0642380592030194,
+      "Fy_N": 6.93889390390723E-17,
+      "Fz_N": 0.200764066206801,
+      "Mx_Nm": 3.1641356201817E-14,
+      "My_Nm": 0.0306008072315377,
+      "Mz_Nm": 3.27515792264421E-15,
+      "CX": 0.00036080007204263709,
+      "CY": 1.753787479212517E-19,
+      "CZ": 0.00112761329420086,
+      "Cl": 3.5543426245373608E-17,
+      "Cm": 0.00053861240461570319,
+      "Cn": 1.8151606582123652E-18
+    },
+    {
+      "module": "C",
+      "Fx_N": 4.60431692772545E-12,
+      "Fy_N": 1.11022302462516E-16,
+      "Fz_N": 1.0061285138363E-11,
+      "Mx_Nm": 2.80331313717852E-14,
+      "My_Nm": 5.99964522507435E-13,
+      "Mz_Nm": 1.53867002469523E-15,
+      "CX": 2.5860648653476013E-14,
+      "CY": 6.235688814977838E-19,
+      "CZ": 7.5786067581714469E-14,
+      "Cl": 4.9597212974272813E-17,
+      "Cm": 1.347177984824468E-14,
+      "Cn": 2.0782193973216596E-18
+    },
+    {
+      "module": "D",
+      "Fx_N": 1.00186525742174E-12,
+      "Fy_N": 2.77555756156289E-17,
+      "Fz_N": 2.60342858382501E-11,
+      "Mx_Nm": 1.72639680329212E-14,
+      "My_Nm": 5.9974247790251E-13,
+      "Mz_Nm": 7.70220935645727E-16,
+      "CX": 1.2649718330063988E-14,
+      "CY": 3.5075749584250214E-19,
+      "CZ": 1.7707360814116243E-13,
+      "Cl": 2.3991709653484207E-17,
+      "Cm": 1.5846049142648097E-14,
+      "Cn": 1.3679542337857597E-18
+    },
+    {
+      "module": "E",
+      "Fx_N": 0.203687064552139,
+      "Fy_N": 0,
+      "Fz_N": 0.708513778004018,
+      "Mx_Nm": 1.52933221642115E-14,
+      "My_Nm": 0.0825794656333001,
+      "Mz_Nm": 1.59594559789866E-16,
+      "CX": 0.0011440306334957074,
+      "CY": 0,
+      "CZ": 0.0039794449788581911,
+      "Cl": 1.7179322685263855E-17,
+      "Cm": 0.0014535016746483565,
+      "Cn": 1.79276053430612E-19
+    },
+    {
+      "module": "F",
+      "Fx_N": 0.0182918657155406,
+      "Fy_N": 0.152253889541995,
+      "Fz_N": 0.0278748730694929,
+      "Mx_Nm": 1.17730095522901,
+      "My_Nm": 0.00713459267305039,
+      "Mz_Nm": 0.8009207719348,
+      "CX": 0.00010273826061748586,
+      "CY": 0.0007546411730508509,
+      "CZ": 0.00015656226754714406,
+      "Cl": 0.001904382528410007,
+      "Cm": 0.0001255777367737154,
+      "Cn": 0.001295556176981606
+    },
+    {
+      "module": "G",
+      "Fx_N": 0.307045433238057,
+      "Fy_N": 2.77555756156289E-17,
+      "Fz_N": 1.50401046637521,
+      "Mx_Nm": 2.48689957516035E-14,
+      "My_Nm": 0.0523476936968212,
+      "Mz_Nm": 3.81639164714898E-17,
+      "CX": 0.001724554194306147,
+      "CY": 1.558922203744454E-19,
+      "CZ": 0.0084474389692574935,
+      "Cl": 2.7935885891100624E-17,
+      "Cm": 0.00092138475187258451,
+      "Cn": 4.2870360602972553E-20
+    },
+    {
+      "module": "H",
+      "Fx_N": 0.325740537837767,
+      "Fy_N": 0.0692442624530172,
+      "Fz_N": 1.79949111060111,
+      "Mx_Nm": 3.1473566490097,
+      "My_Nm": 0.0917938558699434,
+      "Mz_Nm": 0.372554409159432,
+      "CX": 0.0018295572901360249,
+      "CY": 0.00038891795909695817,
+      "CZ": 0.010107038263610063,
+      "Cl": 0.0035354944398855608,
+      "Cm": 0.0016156864446406649,
+      "Cn": 0.0004184985017673358
+    },
+    {
+      "module": "I",
+      "Fx_N": 0.404635597846274,
+      "Fy_N": 0.01846793011994,
+      "Fz_N": 2.50583222259121,
+      "Mx_Nm": 4.12685017537601,
+      "My_Nm": 0.0194757004547239,
+      "Mz_Nm": 0.4223189127589,
+      "CX": 0.0022726800072298743,
+      "CY": 0.00010372714556481411,
+      "CZ": 0.014074280226622637,
+      "Cl": 0.0046357809032775005,
+      "Cm": 0.00034279663847177748,
+      "Cn": 0.00047440005516610409
+    }
+  ],
+  "replay_note": "Observed per-axis |fit-CFD| maxima, not a statistical guarantee or a derivative perturbation. Included separately from the 26-parameter sweep.",
+  "unobserved_I092_Fy_Mx_Mz": [
+    -0.01846793011994,
+    -4.12685017537601,
+    0.4001703149577
+  ],
+  "ground": {
+    "nominal": 0.015,
+    "bounds": [
+      0,
+      0.01,
+      0.022
+    ],
+    "zMain": 0.215,
+    "zAux": 0.1,
+    "mainGearArea": 0.006,
+    "wingGearArea": 0.0035,
+    "weights": [
+      0.2,
+      0,
+      0.15,
+      0,
+      0.15,
+      0.2,
+      0,
+      0.15,
+      0,
+      0.15
+    ]
+  },
+  "rows": [
+    {
+      "name": "Cl_beta",
+      "full_low": -0.005,
+      "full_high": 0.005,
+      "design_low": -0.0034999999999999996,
+      "design_high": 0.0034999999999999996
+    },
+    {
+      "name": "Cn_beta",
+      "full_low": -0.012,
+      "full_high": 0.012,
+      "design_low": -0.01,
+      "design_high": 0.01
+    },
+    {
+      "name": "CY_beta_delta",
+      "full_low": -0.033269999999999994,
+      "full_high": 0.0057300000000000007,
+      "design_low": -0.013999999999999999,
+      "design_high": 0.013999999999999999
+    },
+    {
+      "name": "Cn_r_delta",
+      "full_low": -0.008,
+      "full_high": 0.008,
+      "design_low": -0.0056,
+      "design_high": 0.0056
+    },
+    {
+      "name": "Cl_p_delta",
+      "full_low": -0.167815386524825,
+      "full_high": 0.167815386524825,
+      "design_low": -0.11747077056737749,
+      "design_high": 0.11747077056737749
+    },
+    {
+      "name": "Cn_p_delta",
+      "full_low": -0.0206168989875925,
+      "full_high": 0.0206168989875925,
+      "design_low": -0.014431829291314749,
+      "design_high": 0.014431829291314749
+    },
+    {
+      "name": "Cl_r_delta",
+      "full_low": -0.025876960731625,
+      "full_high": 0.025876960731625,
+      "design_low": -0.0181138725121375,
+      "design_high": 0.0181138725121375
+    },
+    {
+      "name": "Cm_q_delta",
+      "full_low": -0.49297351233235,
+      "full_high": 0.49297351233235,
+      "design_low": -0.34508145863264494,
+      "design_high": 0.34508145863264494
+    },
+    {
+      "name": "Cn_da_delta",
+      "full_low": -0.003,
+      "full_high": 0.003,
+      "design_low": -0.0021,
+      "design_high": 0.0021
+    },
+    {
+      "name": "CL_scale",
+      "full_low": -0.18,
+      "full_high": 0.12,
+      "design_low": -0.105,
+      "design_high": 0.105
+    },
+    {
+      "name": "CL_bias",
+      "full_low": -0.06,
+      "full_high": 0.06,
+      "design_low": -0.041999999999999996,
+      "design_high": 0.041999999999999996
+    },
+    {
+      "name": "CL_high",
+      "full_low": -0.25,
+      "full_high": 0.1,
+      "design_low": -0.175,
+      "design_high": 0.175
+    },
+    {
+      "name": "stall_shift",
+      "full_low": -2,
+      "full_high": 0,
+      "design_low": -1.4,
+      "design_high": 0
+    },
+    {
+      "name": "CD_scale",
+      "full_low": -0.15,
+      "full_high": 0.3,
+      "design_low": -0.175,
+      "design_high": 0.175
+    },
+    {
+      "name": "CD_bias",
+      "full_low": -0.01,
+      "full_high": 0.01,
+      "design_low": -0.0069999999999999993,
+      "design_high": 0.0069999999999999993
+    },
+    {
+      "name": "Cm_bias",
+      "full_low": -0.015,
+      "full_high": 0.015,
+      "design_low": -0.010499999999999999,
+      "design_high": 0.010499999999999999
+    },
+    {
+      "name": "Cm_alpha",
+      "full_low": -0.2,
+      "full_high": 0.2,
+      "design_low": -0.13999999999999999,
+      "design_high": 0.13999999999999999
+    },
+    {
+      "name": "tail_gain",
+      "full_low": -0.15,
+      "full_high": 0.15,
+      "design_low": -0.105,
+      "design_high": 0.105
+    },
+    {
+      "name": "tail_high",
+      "full_low": -0.3,
+      "full_high": 0.15,
+      "design_low": -0.21,
+      "design_high": 0.21
+    },
+    {
+      "name": "center_gain",
+      "full_low": -0.25,
+      "full_high": 0.25,
+      "design_low": -0.175,
+      "design_high": 0.175
+    },
+    {
+      "name": "slip_gain",
+      "full_low": -0.3,
+      "full_high": 0.3,
+      "design_low": -0.21,
+      "design_high": 0.21
+    },
+    {
+      "name": "stiffness",
+      "full_low": -0.2,
+      "full_high": 0.2,
+      "design_low": -0.13999999999999999,
+      "design_high": 0.13999999999999999
+    },
+    {
+      "name": "cg_x",
+      "full_low": -0.015,
+      "full_high": 0.015,
+      "design_low": -0.010499999999999999,
+      "design_high": 0.010499999999999999
+    },
+    {
+      "name": "cg_y",
+      "full_low": -0.01,
+      "full_high": 0.01,
+      "design_low": -0.0069999999999999993,
+      "design_high": 0.0069999999999999993
+    },
+    {
+      "name": "thrust",
+      "full_low": -0.15,
+      "full_high": 0.15,
+      "design_low": -0.105,
+      "design_high": 0.105
+    },
+    {
+      "name": "delay_ms",
+      "full_low": 0,
+      "full_high": 9,
+      "design_low": 0,
+      "design_high": 6.3
+    }
+  ],
+  "perturbations": "Offsets or changes from nominal. CL transitions 8 to 10 deg. Payload CG, full delays at 6 and 9 ms.",
+  "assumption": "Physical terms, 2 and 3 percent allowances are engineering allocations, not CFD confidence limits.",
+  "grid_conservation": true
+}

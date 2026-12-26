@@ -1,0 +1,135 @@
+{
+  "target_pitch_deg": 0.0,
+  "body_roll_pitch_deg": {
+    "chainwing_c0": [
+      0.0,
+      0.0
+    ],
+    "LF1": [
+      0.0,
+      0.0
+    ],
+    "chainwing_f1": [
+      0.0,
+      0.0
+    ],
+    "LF2": [
+      0.0,
+      0.0
+    ],
+    "chainwing_f2": [
+      0.0,
+      0.0
+    ],
+    "RF1": [
+      0.0,
+      0.0
+    ],
+    "chainwing_r1": [
+      0.0,
+      0.0
+    ],
+    "RF2": [
+      0.0,
+      0.0
+    ],
+    "chainwing_r2": [
+      0.0,
+      0.0
+    ]
+  },
+  "wheel_count": 15,
+  "wheels": {
+    "ground_c0_nose_wheel": {
+      "model_axle_z_offset_mm": 0.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.07,
+      "axle_z_m": -0.26
+    },
+    "ground_c0_left_wheel": {
+      "model_axle_z_offset_mm": 0.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.07,
+      "axle_z_m": -0.26
+    },
+    "ground_c0_right_wheel": {
+      "model_axle_z_offset_mm": 0.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.07,
+      "axle_z_m": -0.26
+    },
+    "ground_f1_nose_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_f1_left_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_f1_right_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_f2_nose_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_f2_left_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_f2_right_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_r1_nose_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_r1_left_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_r1_right_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_r2_nose_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_r2_left_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    },
+    "ground_r2_right_wheel": {
+      "model_axle_z_offset_mm": -25.0,
+      "tire_floor_m": 0.001,
+      "radius_m": 0.045,
+      "axle_z_m": -0.28500000000000003
+    }
+  },
+  "spawn_floor_gap_m": 0.001
+}

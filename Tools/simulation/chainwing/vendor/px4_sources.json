@@ -1,0 +1,230 @@
+{
+  "upstream": "6ea3539157ca358c70a515878b77077af7d4611d",
+  "tag": "v1.16.0-13-gf083c4d",
+  "branch": "feat/xin2-mode1-mode2-no-mode0",
+  "nuttx_version": "12.12.0",
+  "patch_sha256": "4cb540e16949c3e067eb747c1ab43df7adaf4af81aab0ee691d4e87c76def3ec",
+  "repos": {
+    ".": {
+      "sha": "f083c4db8d18514023f121c48f897927738317ba",
+      "kind": "root",
+      "files": 12484,
+      "bytes": 366448132,
+      "tree": "5570f5cf60bb76308116adf07be52b40aaaf89a2",
+      "annotated_tree": "29dd797afac1320836e407dc19ee0bc30dc380e8"
+    },
+    "Tools/simulation/flightgear/flightgear_bridge": {
+      "sha": "f47ce7b5fbbb3aa43d33d2be1f6cd3746b13d5bf",
+      "kind": "module",
+      "files": 27,
+      "bytes": 1501971,
+      "tree": "2d60f55c4d9859a758a5ea3d2a5866b3d1d3d2a8"
+    },
+    "Tools/simulation/gazebo-classic/sitl_gazebo-classic": {
+      "sha": "70683dc759cbd3ebccfa78429b564f8b1fb5d149",
+      "kind": "module",
+      "files": 512,
+      "bytes": 195059419,
+      "tree": "c5ec9ba273a73afc93b8f1014d628efef91bce8e"
+    },
+    "Tools/simulation/gz": {
+      "sha": "e05f4312d3f28aa621157610584a4870406cb6d3",
+      "kind": "module",
+      "files": 178,
+      "bytes": 55714520,
+      "tree": "a20b35cac7d784a4fefa0e5557941257526f73b2"
+    },
+    "Tools/simulation/jmavsim/jMAVSim": {
+      "sha": "66b764ada522893c05224950aa6268c809f8e48a",
+      "kind": "module",
+      "files": 108,
+      "bytes": 70630250,
+      "tree": "c2b98f133543a12f58bc5e91125cde832c0a9318"
+    },
+    "Tools/simulation/jsbsim/jsbsim_bridge": {
+      "sha": "68de2cc63ded9a0d6641d45e9eb3ed2b43454cba",
+      "kind": "module",
+      "files": 69,
+      "bytes": 904768,
+      "tree": "4008ecf920be248b291b663ca4dee53c582faf31"
+    },
+    "boards/modalai/voxl2/libfc-sensor-api": {
+      "sha": "85151aaf6ba8b24ce82b387e088452c63f7e2096",
+      "kind": "module",
+      "files": 6,
+      "bytes": 2341,
+      "tree": "ee7c093a89fbbfd54b3bf8e1d8f69b3836b144c9"
+    },
+    "platforms/nuttx/NuttX/apps": {
+      "sha": "e37940d8535f603a16b8f6f21c21edaf584218aa",
+      "kind": "module",
+      "files": 3063,
+      "bytes": 18169886,
+      "tree": "e1b3b2bba0c67ab7674a4453125fed12f280c562"
+    },
+    "platforms/nuttx/NuttX/nuttx": {
+      "sha": "886acbbdb4f061e5c0ce1a76afbcfa7cb7df9849",
+      "kind": "module",
+      "files": 16784,
+      "bytes": 184945958,
+      "tree": "c3d9d82e4ea2b7fe28399f1adf5955ca280ada34"
+    },
+    "src/drivers/actuators/vertiq_io/iq-module-communication-cpp": {
+      "sha": "c488af4e8807de80739aa48efd2ea51614dd8195",
+      "kind": "module",
+      "files": 56,
+      "bytes": 192440,
+      "tree": "3fa3219cec64a415b0857166ce90ceb3c5f2789d"
+    },
+    "src/drivers/cyphal/legacy_data_types": {
+      "sha": "36a01e428b110ff84c8babe5b65667b5e3037d5e",
+      "kind": "module",
+      "files": 306,
+      "bytes": 289603,
+      "tree": "1951d4561c4171b886caf49c58b4fd6cfda3dca1"
+    },
+    "src/drivers/cyphal/libcanard": {
+      "sha": "5c69d451ab0787a81dcb615692d707f2a286f5e5",
+      "kind": "module",
+      "files": 30,
+      "bytes": 748822,
+      "tree": "4201fca40034e59ed0a5c40f6245c0933a291f0f"
+    },
+    "src/drivers/cyphal/public_regulated_data_types": {
+      "sha": "d0bd6516dac8ff61287fe49a9f2c75e7d4dc1b8e",
+      "kind": "module",
+      "files": 239,
+      "bytes": 230087,
+      "tree": "3f000924fd3e4e2aeb8f38ac9a3b103c20f24900"
+    },
+    "src/drivers/gps/devices": {
+      "sha": "4cea5de87ce7e2a52e5289bd3639fd8eb770eafa",
+      "kind": "module",
+      "files": 30,
+      "bytes": 374966,
+      "tree": "b8a8ef36195b0432c225a8b1aea6feeaa5a042b7"
+    },
+    "src/drivers/uavcan/libdronecan/dsdl": {
+      "sha": "993be80a62ec957c01fb41115b83663959a49f46",
+      "kind": "module",
+      "files": 155,
+      "bytes": 111453,
+      "tree": "6ba7609bbd90f9a1c323ab942f273448e3c37404"
+    },
+    "src/drivers/uavcan/libdronecan/libuavcan/dsdl_compiler/pydronecan": {
+      "sha": "19fdf2e5b383243ccdb1094edae0603cf11469e8",
+      "kind": "module",
+      "files": 48,
+      "bytes": 275125,
+      "tree": "4ea13f7cd936705b186fb527d983f66a8fd5cc63"
+    },
+    "src/lib/cdrstream/cyclonedds": {
+      "sha": "314887ca403c2fb0a0316add22672102936ed36c",
+      "kind": "module",
+      "files": 1399,
+      "bytes": 20258091,
+      "tree": "deec5cdba0bc9ae6fbaa5667b86a0a1bad3d0ac1"
+    },
+    "src/lib/cdrstream/rosidl": {
+      "sha": "7790c70717e09c003711f6f65015666c223fc283",
+      "kind": "module",
+      "files": 330,
+      "bytes": 1344312,
+      "tree": "c587a9844a325f315340b54acbab4ee0e0fa36a0"
+    },
+    "src/lib/crypto/libtomcrypt": {
+      "sha": "673f5ce29015a9bba3c96792920a10601b5b0718",
+      "kind": "module",
+      "files": 669,
+      "bytes": 9151040,
+      "tree": "0f15d04172a5220ffd6d45767e02e2f0504fafdd"
+    },
+    "src/lib/crypto/libtommath": {
+      "sha": "fd73d7630b9d3ed5a79d613ff680a549e9780de7",
+      "kind": "module",
+      "files": 217,
+      "bytes": 803190,
+      "tree": "e5284562b29159fc37c55fdea52f252e4d63b8ea"
+    },
+    "src/lib/crypto/monocypher": {
+      "sha": "baca5d31259c598540e4d1284bc8d8f793abf83a",
+      "kind": "module",
+      "files": 196,
+      "bytes": 1222488,
+      "tree": "8b85064e94bb95f3e4e2b3e7b71528b6d3d35165"
+    },
+    "src/lib/events/libevents": {
+      "sha": "9ef591c447fe0386d698bf6fb9a6d27e43988ee4",
+      "kind": "module",
+      "files": 45,
+      "bytes": 1170282,
+      "tree": "5bce021fcd5b6de36ff897b640d6f43de3f7fbe4"
+    },
+    "src/lib/heatshrink/heatshrink": {
+      "sha": "052e6de72f67f1777198bce98f3de62f7f3c16a0",
+      "kind": "module",
+      "files": 20,
+      "bytes": 182585,
+      "tree": "ae560f06d6e797b8fae5e654a5e21dc2b7e972bd"
+    },
+    "src/modules/mavlink/mavlink": {
+      "sha": "5bfd76d80281f6027134e854aafe6cb3dbfbe9e1",
+      "kind": "module",
+      "files": 57,
+      "bytes": 1319718,
+      "tree": "6338d91cfe67fa426a18bbc750358e2840deb1be"
+    },
+    "src/modules/mavlink/mavlink/pymavlink": {
+      "sha": "4960d4d20dcf9fc2981785355567fc5773416bc9",
+      "kind": "module",
+      "files": 314,
+      "bytes": 10175937,
+      "tree": "a00e9e7b11b55f0f91248e7a746e5beffaaa087e"
+    },
+    "src/modules/uxrce_dds_client/Micro-XRCE-DDS-Client": {
+      "sha": "711aef423edd1820347b866d1e4164832df35d04",
+      "kind": "module",
+      "files": 305,
+      "bytes": 3436825,
+      "tree": "f088ff51549bdab26edc3e1c4c42a042717148d7"
+    },
+    "src/modules/zenoh/zenoh-pico": {
+      "sha": "f093aa7955bb24dfa3e626de084583711e3bac5c",
+      "kind": "module",
+      "files": 416,
+      "bytes": 2181812,
+      "tree": "649d99afaaa14dbb57c500861645a1bb0fd3c0ee"
+    },
+    "Tools/simulation/chainwing/vendor/PX4-OpticalFlow": {
+      "sha": "8758bd5567aadf2f8ab5deee97701d2c495d0756",
+      "kind": "build",
+      "files": 16,
+      "bytes": 58046,
+      "tree": "326b2638bcf41387b411147fe37db570ed85ca90"
+    },
+    "Tools/simulation/chainwing/vendor/PX4-OpticalFlow/external/klt_feature_tracker": {
+      "sha": "a2733b54f17b571dd958be498b57479a4104d8cd",
+      "kind": "build",
+      "files": 9,
+      "bytes": 38035,
+      "tree": "f930a131f23d817179cecaa075ed10d09f50444e"
+    },
+    "Tools/simulation/chainwing/vendor/Micro-CDR": {
+      "sha": "3d1b17703c7cf4f22def2910bc845bdb5152d7b5",
+      "kind": "build",
+      "files": 62,
+      "bytes": 222435,
+      "tree": "c85ff6f0c4480d63fd3142bb4b3b4608ca4acdf4"
+    }
+  },
+  "uninitialized": {
+    "Tools/simulation/flightgear/flightgear_bridge/models/Rascal": "cbdb2fc7dd44331da1dcd04a891ed7f8c27b1ef0",
+    "Tools/simulation/flightgear/flightgear_bridge/models/TF-G1": "fdb6dd685f55097230c0eb29aa7e9f5b8d0abf1e",
+    "Tools/simulation/flightgear/flightgear_bridge/models/TF-G2": "99529413531106836f4303c5389928a4fef04b05",
+    "Tools/simulation/flightgear/flightgear_bridge/models/TF-R1": "158e429a0110589b1e2adfe868e166271470e144",
+    "Tools/simulation/gazebo-classic/sitl_gazebo-classic/external/OpticalFlow": "28ef45c1fcb532b2bfd54c16b059c6a545143b2f",
+    "Tools/simulation/jmavsim/jMAVSim/jMAVlib": "c08380767b21938391bec676a43b36b837af9ba4",
+    "Tools/simulation/jsbsim/jsbsim_bridge/models/ATI-Resolution": "40571cd808a204f4062128daeb6bb6db8c134c48",
+    "Tools/simulation/jsbsim/jsbsim_bridge/models/Rascal": "d0d1db1961549e557885002cf9c3cff40cc27be2"
+  }
+}

@@ -1,0 +1,6 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.sdf text eol=lf
+*.stl -text
+vendor/** -text !eol

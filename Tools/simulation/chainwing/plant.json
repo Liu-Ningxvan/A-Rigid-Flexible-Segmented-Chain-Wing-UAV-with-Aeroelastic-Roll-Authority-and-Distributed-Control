@@ -1,0 +1,33 @@
+{
+  "airframe": "xin2",
+  "aero_profile": "new-rear-wing",
+  "payload_kg": 2,
+  "degrees_of_freedom": 18,
+  "params": {
+    "RSLS_ARCH_MODE": 2,
+    "RSLS_V_NOM_NEW": 15.0,
+    "RSLS_Q_MIN_NEW": 0.35,
+    "RSLS_Q_MAX_NEW": 1.85,
+    "RSLS_THR_CMD_MAX": 1.0,
+    "RSLS_THR_MAX": 1.0,
+    "RSLS_LIFT_V_LO": 15.0,
+    "RSLS_LIFT_V_HI": 24.5,
+    "RSLS_TO_ROT_MS": 14.0,
+    "RSLS_TO_ACT_MS": 14.8,
+    "RSLS_TO_GND_MS": 13.5,
+    "RSLS_TO_HOLD_MS": 10.0,
+    "RSLS_TO_HOLD_S": 0.45,
+    "RSLS_HOLD_PHI": 15.0,
+    "RSLS_INT_GATE_EN": 1
+  },
+  "fast_step_ms": 3,
+  "slow_step_ms": {
+    "1": 15,
+    "2": 6
+  },
+  "sitl_default_throttle_command_max": 0.2,
+  "nominal_collective": 0.3581506312,
+  "nominal_collective_basis": "Common motor trim in RearWing.trim at 15 m/s. Independent of the guarded ground stick limit.",
+  "runtime_model": "plant/generated/AeroProfileNewRearWing.hpp",
+  "runtime_model_sha256": "17a3e1744ef7816d786cf3610041601eeef6df1af0b0785b5b2a17c38f053add"
+}
