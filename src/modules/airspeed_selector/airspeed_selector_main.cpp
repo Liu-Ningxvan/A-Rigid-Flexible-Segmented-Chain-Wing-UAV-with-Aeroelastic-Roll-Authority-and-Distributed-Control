@@ -32,6 +32,7 @@
  ****************************************************************************/
 
 #include "AirspeedValidator.hpp"
+#include "AirspeedIndex.hpp"
 
 #include <drivers/drv_hrt.h>
 #include <lib/wind_estimator/WindEstimator.hpp>
@@ -618,7 +619,8 @@ void AirspeedModule::select_airspeed_and_publish()
 	// we need to re-evaluate the sensors if we're currently not on a phyisical sensor or the current sensor got invalid
 	bool airspeed_sensor_switching_necessary = false;
 
-	if (_prev_airspeed_index < airspeed_index::FIRST_SENSOR_INDEX) {
+	// [Chainwing Xin2] 切换前先排除已移除的空速计，避免上一拍合法编号越界。
+	if (!airspeed_selection::physical(_prev_airspeed_index, _number_of_airspeed_sensors, MAX_NUM_AIRSPEED_SENSORS)) {
 		airspeed_sensor_switching_necessary = true;
 
 	} else {
@@ -705,10 +707,10 @@ void AirspeedModule::select_airspeed_and_publish()
 	airspeed_validated.airspeed_sensor_measurement_valid = false;
 	airspeed_validated.selected_airspeed_index = _valid_airspeed_index;
 
-	airspeed_validated.airspeed_derivative_filtered = _airspeed_validator[_valid_airspeed_index -
-					      1].get_airspeed_derivative();
-	airspeed_validated.throttle_filtered = _airspeed_validator[_valid_airspeed_index - 1].get_throttle_filtered();
-	airspeed_validated.pitch_filtered = _airspeed_validator[_valid_airspeed_index - 1].get_pitch_filtered();
+	// [Chainwing Xin2] -1 禁用与 0 地速减风无物理诊断；无效正索引同样不得访问校验器。
+	airspeed_validated.airspeed_derivative_filtered = NAN;
+	airspeed_validated.throttle_filtered = NAN;
+	airspeed_validated.pitch_filtered = NAN;
 
 	switch (_valid_airspeed_index) {
 	case airspeed_index::DISABLED_INDEX:
@@ -724,6 +726,14 @@ void AirspeedModule::select_airspeed_and_publish()
 		break;
 
 	default:
+		if (!airspeed_selection::physical(_valid_airspeed_index, _number_of_airspeed_sensors, MAX_NUM_AIRSPEED_SENSORS)) {
+			airspeed_validated.selected_airspeed_index = airspeed_index::DISABLED_INDEX;
+			break;
+		}
+
+		airspeed_validated.airspeed_derivative_filtered = _airspeed_validator[_valid_airspeed_index - 1].get_airspeed_derivative();
+		airspeed_validated.throttle_filtered = _airspeed_validator[_valid_airspeed_index - 1].get_throttle_filtered();
+		airspeed_validated.pitch_filtered = _airspeed_validator[_valid_airspeed_index - 1].get_pitch_filtered();
 		airspeed_validated.indicated_airspeed_m_s = _airspeed_validator[_valid_airspeed_index - 1].get_IAS();
 		airspeed_validated.calibrated_airspeed_m_s = _airspeed_validator[_valid_airspeed_index - 1].get_CAS();
 		airspeed_validated.true_airspeed_m_s = _airspeed_validator[_valid_airspeed_index - 1].get_TAS();
