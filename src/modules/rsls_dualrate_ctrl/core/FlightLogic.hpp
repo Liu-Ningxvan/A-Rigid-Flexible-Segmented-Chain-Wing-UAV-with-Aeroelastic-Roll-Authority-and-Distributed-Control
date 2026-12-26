@@ -21,9 +21,17 @@ struct FlightTuning {
     // also predicts load over the measured rotor unloading time constant.
     float flexRateGain{.5f}, flexAngleGain{18.f};
     float flexRateDeadzone{.00872665f}, flexAngleDeadzone{.00069813f};
+    // [Chainwing Xin2] 空中正斜率边界、坡度包线和地面偏航目标，独立于冻结矩阵。
+    float dutyPerSpeed{.015f}, maxBankDeg{40.f}, groundRateDeg{18.f};
     float bankGuardDeg{12.f}, yawLimitDeg{10.f}, yawRollMixDeg{};
     bool airSlot{true}, voltageCompensation{true}, sharedVoltage{};
 };
+
+// [Chainwing Xin2] FD_FAIL_R=0 代表禁用检测，仍保留本机参考上限。
+inline float bankCeiling(float requested, int32_t failure) noexcept
+{
+    return failure > 0 ? minValue(requested, maxValue(0.f, float(failure)-15.f)) : requested;
+}
 
 struct AirData {
     float fast{15.f}, slow{15.f}, qScale{1.f}, qSlow{135.5625f}, invQSlow{1.f/135.5625f}, fyNorm{};
@@ -64,6 +72,9 @@ struct MotorDemand {
     float collective{}, yaw{}, slowSpeed{}, voltage{22.2f};
     // [Chainwing Xin2] 零总油门差动必须由独立操作显式批准。
     bool armed{}, ground{}, pivotAllowed{};
+    // [Chainwing Xin2] 限制增推仅在已确认接地或空中组控有效的对应分支生效。
+    bool taxiAllowed{}, coordinated{};
+    float yawRate{};
     uint8_t wingRateMask{0x0f};
     rsls::Array<float, 4> relativeYawRates{}; // F1, F2, R1, R2 relative to time-aligned C0
     rsls::Array<float, 6> difference{}; // GZ motor order
@@ -86,8 +97,8 @@ public:
     void reset() noexcept;
 
 private:
-    float groundYaw_{}, groundCollective_{};
-    int turnSign_{};
+    // [Chainwing Xin2] 只在实际打过方向后短时允许松杆反向阻尼。
+    float groundYaw_{}, groundCollective_{}, brakeTime_{};
     rsls::Array<float, 4> flexIntegral_{};
     rsls::Array<float, 4> flexScale_{1.f,1.f,1.f,1.f};
 };
@@ -97,6 +108,14 @@ float voltageScale(float voltage, bool enabled) noexcept;
 struct OuterPI
 {
     rsls::Array<float, 2> eta{};
+    // [Chainwing Xin2] 仅整机调度器提供余量，纯矩阵对拍沿用机型积分界。
+    float rollMin{-4.f}, rollMax{4.f};
+    void reserveBank(float reference, float bound) noexcept
+    {
+        rollMin = minValue(0.f, -bound-reference);
+        rollMax = maxValue(0.f, bound-reference);
+        eta[0] = clampValue(eta[0], rollMin, rollMax);
+    }
     void update(const profiles::NewProfile &profile, const rsls::Array<float, 2> &error,
                 const rsls::Array<float, 2> &physicalGap, bool hold, float step = profiles::SlowStep) noexcept;
 };

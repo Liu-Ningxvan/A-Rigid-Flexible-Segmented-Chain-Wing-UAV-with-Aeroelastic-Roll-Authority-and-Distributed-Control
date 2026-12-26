@@ -108,7 +108,9 @@ struct Snapshot {
 
 // [Chainwing Xin2] 在现有 CRC 覆盖字节内分开地面动力就绪与总许可，不占用解锁位。
 enum Flag : uint8_t {
-    Armed = 1, Ground = 2, Controlled = 4, SolutionValid = 8, GroundLock = 16, MotorPermit = 32
+    Armed = 1, Ground = 2, Controlled = 4, SolutionValid = 8, GroundLock = 16, MotorPermit = 32,
+    // [Chainwing Xin2] 仅完整重组且源板为 C0 的参考携带架构。00 保留为无效，拒绝旧版混装。
+    Central = 64, Distributed = 128, ArchitectureMask = Central | Distributed
 };
 enum Health : uint8_t { SensorValid = 1, LowVoltage = 2, MotorReady = 4 };
 

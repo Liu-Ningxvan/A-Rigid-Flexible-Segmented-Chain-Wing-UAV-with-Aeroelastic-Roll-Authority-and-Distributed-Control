@@ -21,7 +21,8 @@ void reference()
     r.sequence = n;
     r.roll = .2f; r.pitch = -.1f; r.q = .62f;
     r.rates = {.7f,-.4f,.1f};
-    r.flags = s::Armed | s::SolutionValid;
+    // [Chainwing Xin2] 架构位随配对帧完整传递，非 C0 源地址不能刷新参考。
+    r.flags = s::Armed | s::SolutionValid | s::Distributed;
     Batch frames{};
     s::references(frames,r);
     require(frames.count == 2);
@@ -30,6 +31,10 @@ void reference()
     require(rx.snapshot().reference.time == 0);
     require(rx.ingest(frames.frames[0],1,1,3300));
     require(close(rx.snapshot().reference.q,r.q));
+    require((rx.snapshot().reference.flags & s::ArchitectureMask) == s::Distributed);
+    auto foreign = frames.frames[1];
+    foreign.id |= (2u<<19);
+    require(!rx.ingest(foreign,1,1,3350) && rx.snapshot().reference.time == 3300);
     for (unsigned i=0; i<3; ++i) { require(close(rx.snapshot().reference.rates[i],r.rates[i],.0003f)); }
     require(!rx.ingest(frames.frames[0],0,1,3400));
     require(rx.snapshot().duplicates == 1 && rx.snapshot().laneTime[0][0] == 3400);

@@ -5,6 +5,13 @@
 #include "can/PeerLinkMonitor.hpp"
 #include "core/rsls_core.hpp"
 #include "core/ControlGuard.hpp"
+// [Chainwing Xin2] 原生外部模式与健康应答是翼板控制器的一部分。
+#include "core/FollowerGuard.hpp"
+#include <uORB/topics/arming_check_reply.h>
+#include <uORB/topics/arming_check_request.h>
+#include <uORB/topics/register_ext_component_request.h>
+#include <uORB/topics/register_ext_component_reply.h>
+#include <uORB/topics/unregister_ext_component.h>
 #include "core/AirBaroVelocity.hpp"
 #include "core/Xin1Control.hpp"
 #include "core/ZeroCalWire.hpp"
@@ -67,6 +74,8 @@ private:
     void updateReference(const rsls::Sensor &sensor, uint64_t now, bool slow);
     void updateLinks(uint64_t now);
     void updateBattery(uint64_t sample);
+    void followerMode(uint64_t now, uint32_t denied);
+    void unregisterFollower(uint64_t now);
     void followerArming(uint64_t now, bool newMaster);
     void sendSlow(const rsls::Sensor &sensor);
     void publishLocked(uint64_t sample, uint64_t now);
@@ -183,7 +192,18 @@ private:
     uint8_t _seq{}, _lastWingSeq{}, _velocityObservationMask{}, _phase{};
     uint16_t _satMask{};
     uint64_t _lastBatteryWarning{};
-    bool _haveWingSeq{}, _masterArmed{}, _seenMasterDisarmed{}, _localInhibit{}, _freshMaster{};
+    // [Chainwing Xin2] 应答含五个事件槽，驻实例，不压工作队列栈。
+    bool _haveWingSeq{}, _masterArmed{}, _freshMaster{}, _followerEnabled{}, _profileValid{};
+    rsls::FollowerGuard _guard{};
+    px4::atomic<unsigned> _followDenied{rsls::FollowerGuard::Scope};
+    uint64_t _registrationId{}, _lastMode{};
+    int8_t _externalMode{-1}, _checkId{-1};
+    arming_check_reply_s _armingReply{};
+    uORB::Subscription _registrationReply{ORB_ID(register_ext_component_reply)};
+    uORB::Subscription _armingRequest{ORB_ID(arming_check_request)};
+    uORB::Publication<register_ext_component_request_s> _register{ORB_ID(register_ext_component_request)};
+    uORB::Publication<unregister_ext_component_s> _unregister{ORB_ID(unregister_ext_component)};
+    uORB::Publication<arming_check_reply_s> _reply{ORB_ID(arming_check_reply)};
     bool _gyroRegistered{}, _validSensor{}, _ground{}, _groundLock{}, _inFlight{}, _controllerActive{}, _airSlotValid{};
     bool _softwareGroundLock{};
     float _throttleMaximum{1.f}, _motorMaximum{1.f};

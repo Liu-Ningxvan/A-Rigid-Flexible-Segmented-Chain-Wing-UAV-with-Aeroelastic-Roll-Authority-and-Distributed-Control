@@ -41,8 +41,9 @@ Reference RefGenerator::update(const Pilot &p, const Sensor &s, const FlightTuni
         r.gyro = {radians(90.f)*p.roll, radians(60.f)*p.pitch, radians(45.f)*p.yaw};
     } else {
         const Real phase = p.ground || p.takeoffPhase == TakeoffPhase::RotateClimb ? 1 : p.runwayWeight;
-        const Real bankLimit = radians(Real(profiles::MaxBankDeg) +
-                                      phase * (Real(cfg.bankGuardDeg) - Real(profiles::MaxBankDeg)));
+        // [Chainwing Xin2] 小杆量延续旧标度，旋转、释放和切模式初值均不得跨越故障裕度。
+        const Real bankLimit = radians(Real(cfg.maxBankDeg) + phase *
+            (minValue(Real(cfg.bankGuardDeg), Real(cfg.maxBankDeg))-Real(cfg.maxBankDeg)));
         const Real yaw = p.ground ? Real(0) : p.yaw;
         const Real bank = p.ground ? Real(0) :
             clampValue(radians(profiles::MaxBankDeg)*p.roll + radians(cfg.yawRollMixDeg)*yaw, -bankLimit, bankLimit);
@@ -53,6 +54,10 @@ Reference RefGenerator::update(const Pilot &p, const Sensor &s, const FlightTuni
         const Real pitchStick = p.ground ? Real(0) : p.pitch;
         const Real pitchTarget = baseline + radians(12.f)*pitchStick;
         shape(bank, roll_, rollRate_, radians(26.f), radians(240.f), profiles::slowStep(cfg.mode));
+        if (std::fabs(roll_) > bankLimit) {
+            roll_ = clampValue(roll_, -bankLimit, bankLimit);
+            if (rollRate_*roll_ >= 0) { rollRate_ = 0; }
+        }
         shape(pitchTarget, pitch_, pitchRate_, radians(10.f), radians(120.f), profiles::slowStep(cfg.mode));
         const Real coordinated = p.ground ? Real(0) :
             clampValue(Real(profiles::Gravity)*std::tan(roll_)*std::cos(pitch_) /

@@ -132,7 +132,7 @@ PARAM_DEFINE_INT32(RSLS_GND_LOCK, 0);
 PARAM_DEFINE_INT32(RSLS_GND_PIVOT, 0);
 
 /**
- * Zero throttle ground turn duty limit.
+ * Low-throttle steering boost ceiling, also capped at 0.24.
  *
  * @group RSLS
  */
@@ -554,3 +554,35 @@ PARAM_DEFINE_INT32(RSLS_CAL_VALID, 0);
  * @group RSLS
  */
 PARAM_DEFINE_INT32(RSLS_CAN_MODE, 0);
+
+// [Chainwing Xin2] 首飞参考坡度、桨效正斜率下界和地面转向目标，均在上锁状态加载。
+/**
+ * Stabilized bank limit, also bounded by enabled FD_FAIL_R minus 15 deg.
+ *
+ * @unit deg
+ * @min 10
+ * @max 45
+ * @group RSLS
+ */
+PARAM_DEFINE_FLOAT(RSLS_BANK_MAX, 40.f);
+
+/**
+ * Minimum duty per m/s for positive incremental thrust in coordinated flight.
+ *
+ * Zero selects the legacy allocator. Does not bypass the Airmode lift budget.
+ * @min 0
+ * @max 0.02
+ * @decimal 4
+ * @group RSLS
+ */
+PARAM_DEFINE_FLOAT(RSLS_J_GUARD, .015f);
+
+/**
+ * Full-stick ground yaw rate demand.
+ *
+ * @unit deg/s
+ * @min 5
+ * @max 20
+ * @group RSLS
+ */
+PARAM_DEFINE_FLOAT(RSLS_GND_RATE, 18.f);

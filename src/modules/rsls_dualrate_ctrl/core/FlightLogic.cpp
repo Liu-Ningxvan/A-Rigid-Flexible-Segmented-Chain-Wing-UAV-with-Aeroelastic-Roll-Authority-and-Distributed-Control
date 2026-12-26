@@ -146,35 +146,44 @@ MotorResult MotorMixer::step(const MotorDemand &in, const FlightTuning &cfg) noe
         const float yaw = rsls::clampValue(sane(in.yaw), -1.f, 1.f);
         const float target = copySign(rsls::maxValue(0.f, std::fabs(yaw)-cfg.groundDeadzone) /
                                           (1.f-cfg.groundDeadzone), yaw);
-        if (target == 0.f) {
-            groundYaw_ = 0.f;
-            turnSign_ = 0;
-            flexIntegral_.fill(0.f);
-            flexScale_.fill(1.f);
-        } else {
-            const float amplitude = rsls::maxValue(std::fabs(target),std::fabs(groundYaw_));
-            groundYaw_ = slew(groundYaw_, target, Dt*amplitude/.4f);
-        }
+        // [Chainwing Xin2] 有限速率指令。中立仅在刚结束的转向窗口内允许制动，撤销许可立即清零。
+        if (target != 0.f) { brakeTime_ = 1.2f; }
+        else { brakeTime_ = maxValue(0.f, brakeTime_ - Dt); }
+        const float centerRate = sane(in.yawRate);
+        const float limit = cfg.groundRateDeg * .01745329252f;
+        const float error = target*limit - centerRate;
+        const bool brake = target == 0.f && brakeTime_ > 0.f && std::fabs(centerRate) > .025f;
+        const float wantedYaw = target != 0.f || brake ? clampValue(error / .115f, -1.f, 1.f) : 0.f;
+        // [Chainwing Xin2] 加推限斜率，过速先卸载旧侧，再逐步建立反向力矩。
+        const bool reversing = wantedYaw*groundYaw_ < 0.f;
+        const bool unloading = reversing || std::fabs(wantedYaw) < std::fabs(groundYaw_);
+        groundYaw_ = wantedYaw == 0.f ? 0.f : slew(groundYaw_, reversing ? 0.f : wantedYaw,
+                                                   Dt / (unloading ? .08f : .38f));
         const int direction = (groundYaw_ > 0.f) - (groundYaw_ < 0.f);
-        if (turnSign_ != direction) {
+        if (!direction) {
             flexIntegral_.fill(0.f);
             flexScale_.fill(1.f);
-            turnSign_ = direction;
         }
         const unsigned left = 0, right = 3;
-        const unsigned side = (c == 0.f ? direction > 0 : direction < 0) ? left : right;
-        // A simultaneous throttle and steering step previously created the largest
-        // root-hinge load before the rotor and gyro feedback could respond.
+        const unsigned side = direction > 0 ? left : right;
         groundCollective_ = direction && c > groundCollective_ ?
-            rsls::minValue(c, groundCollective_ + Dt*c/.35f) : c;
+            minValue(c, groundCollective_ + Dt*c/.35f) : c;
         result.output.fill(groundCollective_);
         if (direction != 0) {
             constexpr rsls::Array<unsigned, 6> owner{0,1,2,0,3,4};
             const float a = std::fabs(groundYaw_);
+            // [Chainwing Xin2] 高油门只减内侧。低油门把推力移向长力臂外桨，避免 C0 只加速不转向。
+            // 无原地许可时，增推权重从零光滑建立；未确认接地、缺本翼反馈时不增推。
+            const float ramp = clampValue(c/.04f, 0.f, 1.f);
+            const float taper = clampValue((.19f-c)/.10f, 0.f, 1.f);
+            const float consent = in.pivotAllowed ? 1.f : (in.taxiAllowed ? ramp*ramp*(3.f-2.f*ramp) : 0.f);
+            const float boost = in.wingRateMask == 0x0f ? consent*taper*taper*(3.f-2.f*taper) : 0.f;
+            constexpr rsls::Array<float,3> arm{.06f,.32f,2.2f};
             for (unsigned k = 0; k < 3; ++k) {
-                const unsigned i = side+k;
-                result.output[i] = c == 0.f ? cfg.groundMax*a*cfg.groundWeights[k] :
-                                                  groundCollective_*(1.f-a*cfg.groundWeights[k]);
+                const float fraction = minValue(1.f, arm[k]*cfg.groundWeights[k]);
+                const float ceiling = minValue(.24f, cfg.groundMax)*fraction;
+                result.output[side+k] += boost*a*maxValue(0.f, ceiling-groundCollective_);
+                result.output[right-side+k] *= 1.f-a*cfg.groundWeights[k];
             }
             for (unsigned i = 0; i < result.output.size(); ++i) {
                 const unsigned board = owner[i];
@@ -214,16 +223,31 @@ MotorResult MotorMixer::step(const MotorDemand &in, const FlightTuning &cfg) noe
         for (float u : delta) { minimum = rsls::minValue(minimum, u); maximum = rsls::maxValue(maximum, u); }
         const float highSpeedFactor = rsls::clampValue((cfg.liftHighSpeed-in.slowSpeed) /
                                                rsls::maxValue(1.f, cfg.liftHighSpeed-cfg.liftLowSpeed), 0.f, 1.f);
-        result.lift = rsls::minValue(rsls::maxValue(0.f, cfg.idle-throttle-minimum), cfg.lift*highSpeedFactor);
-        const float base = rsls::minValue(1.f, throttle + result.lift);
+        // [Chainwing Xin2] 低占空比、大前进比时，增大转速会先增加阻力。将差动两端移到正斜率区。
+        // 仅用已有空中抬升预算，预算不足优先等比缩差动，绝不把负增益当阻尼。
+        const float budget = cfg.lift*highSpeedFactor;
+        float floor = cfg.idle;
+        float reserve = 0.f;
+        const bool guard = in.coordinated && cfg.dutyPerSpeed > 0.f;
+        if (guard) {
+            floor = maxValue(floor, cfg.dutyPerSpeed*clampValue(sane(in.slowSpeed), 0.f, 30.f));
+            reserve = minValue(.025f, cfg.differenceLimit);
+        }
+        const float permission = guard ? clampValue(c/.07f, 0.f, 1.f) : 1.f;
+        result.lift = minValue(maxValue(0.f, floor-throttle+maxValue(reserve, -minimum)), budget*permission);
+        const float base = minValue(1.f, throttle + result.lift);
         if (maximum > 1.f-base) { result.differentialScale = (1.f-base) / maximum; }
+        if (guard && minimum < 0.f) {
+            result.differentialScale = minValue(result.differentialScale, maxValue(0.f, base-floor)/(-minimum));
+        }
         for (unsigned i = 0; i < delta.size(); ++i) {
             result.output[i] = rsls::clampValue(base + result.differentialScale*delta[i], cfg.idle, 1.f);
         }
     }
     const float k = voltageScale(in.voltage, cfg.voltageCompensation);
     for (float &u : result.output) {
-        const float upper = in.ground && c > 0.f ? u : 1.f;
+        // [Chainwing Xin2] 含原地转向在内，地面不允许电压补偿突破差动上界。
+        const float upper = in.ground ? u : 1.f;
         u = rsls::clampValue(k*u, 0.f, upper);
     }
     return result;
@@ -234,6 +258,8 @@ void OuterPI::update(const profiles::NewProfile &p, const rsls::Array<float, 2> 
 {
     if (hold) { return; }
     eta[0] = rsls::clampValue(eta[0] + step*(p.rollKi*error[0] - p.rollKaw*gap[0]), -p.rollEtaMax, p.rollEtaMax);
+    // [Chainwing Xin2] 同一慢拍限制积分增量，避免参考已饱和时经总线再次跨过坡度上界。
+    eta[0] = clampValue(eta[0], rollMin, rollMax);
     eta[1] = rsls::clampValue(eta[1] + step*(p.pitchKi*error[1] - p.pitchKaw*gap[1]), -p.pitchEtaMax, p.pitchEtaMax);
 }
 

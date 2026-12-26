@@ -30,12 +30,12 @@ void motors()
     d.yaw = .18f;
     check(mix.step(d,cfg).output == rsls::Array<float,6>{}, "ground yaw deadzone");
     d.yaw = 1.f;
-    // [Chainwing Xin2] 上锁许可缺失时满偏航也必须静止，显式许可后仍检验旧滑跑曲线。
+    // [Chainwing Xin2] 零油门必须授权。优先长力臂，地面前摆抑制仍只能削减。
     check(mix.step(d,cfg).output == rsls::Array<float,6>{}, "no default pivot");
     d.pivotAllowed = true;
     for (int i=0; i<160; ++i) { mix.step(d,cfg); }
     const auto right = mix.step(d,cfg).output;
-    check(std::abs(right[0]-cfg.groundMax)<1.e-6f && right[0] > right[1] && right[1] > right[2] &&
+    check(right[0] > 0.f && right[0] < right[1] && right[1] < right[2] && right[2] <= .24f &&
         right[3] == 0.f && right[4] == 0.f && right[5] == 0.f, "ground three-motor direction");
     d.relativeYawRates[0] = 2.f;
     const auto limited = mix.step(d,cfg).output;

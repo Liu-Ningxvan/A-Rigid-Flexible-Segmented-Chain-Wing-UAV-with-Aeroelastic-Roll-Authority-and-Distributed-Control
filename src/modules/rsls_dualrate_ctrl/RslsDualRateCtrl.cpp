@@ -119,6 +119,12 @@ void RslsDualRateCtrl::parameters()
     }
     const auto mode = _newSls.valid(selected.mode) ? selected.mode : fp::DefaultArchitecture;
     if (mode != selected.mode) { PX4_WARN("RSLS profile unavailable, using MODE 2"); }
+    // [Chainwing Xin2] 非 40099、越界或板号热改均不注册；无效参数即使数值回退也不能签发许可。
+    const auto role = parameter<int32_t>("RSLS_BOARD_ID", -1);
+    _followerEnabled = role == int32_t(_board) &&
+        rsls::FollowerGuard::applies(parameter<int32_t>("SYS_AUTOSTART", 0), role);
+    _profileValid = !selected.fallback && selected.mode == mode && role == int32_t(_board) &&
+        parameter<int32_t>("SYS_AUTOSTART", 0) == 40099;
     if (_tuning.mode != mode) {
         // Only called at startup or disarmed. Never mix the two FIR histories
         // or carry the previous slot phase into a different slow period.
@@ -154,6 +160,12 @@ void RslsDualRateCtrl::parameters()
     _tuning.yawLimitDeg = setting("RSLS_AIR_YAW_R", 10.f, 0.f, 25.f);
     _tuning.yawRollMixDeg = setting("RSLS_YAW_R_MIX", 0.f, -30.f, 30.f);
     _tuning.bankGuardDeg = setting("RSLS_TKF_BANK", 12.f, 0.f, 65.f);
+    // [Chainwing Xin2] 仅缩小参考，故障检测器保留原值与独立否决权。
+    const float bank = setting("RSLS_BANK_MAX", 40.f, 10.f, 45.f);
+    _tuning.maxBankDeg = rsls::bankCeiling(bank, parameter<int32_t>("FD_FAIL_R", 60));
+    if (_tuning.maxBankDeg < bank) { warnSetting("RSLS_BANK_MAX", bank, _tuning.maxBankDeg); }
+    _tuning.dutyPerSpeed = setting("RSLS_J_GUARD", .015f, 0.f, .02f);
+    _tuning.groundRateDeg = setting("RSLS_GND_RATE", 18.f, 5.f, 20.f);
     _tuning.airSlot = flag("RSLS_USE_AIRSLT", true);
     _tuning.voltageCompensation = flag("RSLS_BAT_COMP_EN", true);
     _tuning.sharedVoltage = flag("RSLS_BAT_C_MODE", false);
@@ -554,7 +566,9 @@ bool RslsDualRateCtrl::hardLock() const
 void RslsDualRateCtrl::updateAuthority(uint64_t now)
 {
     bool powerPermit = true;
-    const bool peer = !_board || (_masterArmed && !_localInhibit && (_freshMaster || net::controlled(_nav)));
+    // [Chainwing Xin2] 地面跟随需持续通过本地否决；离地后丢包由独立看门狗接管。
+    const bool peer = !_board || (_followerEnabled && _masterArmed && !_guard.inhibit &&
+        (_freshMaster || net::controlled(_nav)) && (!(_span.reference.flags & wire2::Ground) || !_followDenied.load()));
     const auto &r = _span.reference;
     if (_board) {
         const bool fresh = net::fresh(now, r.time, wire2::MaxAge);
@@ -582,29 +596,104 @@ void RslsDualRateCtrl::updateAuthority(uint64_t now)
     _denied.store(_authority.denied);
 }
 
+// [Chainwing Xin2] 只注册本机跟随模式，不替换任何 PX4 内置模式，不申请执行器或强制解锁。
+void RslsDualRateCtrl::unregisterFollower(uint64_t now)
+{
+    if (_checkId < 0) { return; }
+    unregister_ext_component_s request{};
+    request.timestamp = now;
+    strncpy(request.name, "RSLS CAN follower", sizeof(request.name)-1);
+    request.arming_check_id = _checkId;
+    request.mode_id = _externalMode;
+    request.mode_executor_id = -1;
+    _unregister.publish(request);
+    _checkId = _externalMode = -1;
+    _registrationId = 0;
+}
+
+void RslsDualRateCtrl::followerMode(uint64_t now, uint32_t denied)
+{
+    if (!_followerEnabled) { unregisterFollower(now); return; }
+    if (_checkId < 0) {
+        register_ext_component_reply_s reply{};
+        while (_registrationReply.update(&reply)) {
+            if (reply.success && _registrationId && reply.request_id == _registrationId &&
+                reply.arming_check_id >= 0 && reply.mode_id >= vehicle_status_s::NAVIGATION_STATE_EXTERNAL1 &&
+                reply.mode_id <= vehicle_status_s::NAVIGATION_STATE_EXTERNAL8 &&
+                strncmp(reply.name, "RSLS CAN follower", sizeof(reply.name)) == 0) {
+                _checkId = reply.arming_check_id;
+                _externalMode = reply.mode_id;
+                PX4_INFO("RSLS native follower mode %d", int(_externalMode));
+                break;
+            }
+        }
+        if (_checkId < 0 && !_armed.armed && (!_registrationId || now-_registrationId >= 1000000)) {
+            register_ext_component_request_s request{};
+            request.timestamp = request.request_id = now;
+            _registrationId = now;
+            strncpy(request.name, "RSLS CAN follower", sizeof(request.name)-1);
+            request.px4_ros2_api_version = register_ext_component_request_s::LATEST_PX4_ROS2_API_VERSION;
+            request.register_arming_check = request.register_mode = true;
+            _register.publish(request);
+        }
+        if (_checkId < 0) { return; }
+    }
+    arming_check_request_s check{};
+    if (_armingRequest.update(&check)) {
+        auto &reply = _armingReply;
+        reply.timestamp = now;
+        reply.request_id = check.request_id;
+        reply.registration_id = _checkId;
+        // [Chainwing Xin2] 已在空中的链路失效留给独立 Watchdog，不能切去需要本地 RC 的模式。
+        // 禁止新解锁与继续执行局部降级是两件事；锁、姿态及发布故障不可豁免。
+        constexpr unsigned linkOnly = rsls::FollowerGuard::Master | rsls::FollowerGuard::Reference |
+            rsls::FollowerGuard::Watchdog | rsls::FollowerGuard::MasterVeto;
+        reply.mode_req_prevent_arming = denied != 0;
+        reply.can_arm_and_run = !denied || (_armed.armed && !(denied & ~linkOnly));
+        reply.mode_req_angular_velocity = true;
+        reply.mode_req_attitude = true;
+        _reply.publish(reply);
+    }
+    if (!denied && _vehicle.system_id && !_armed.armed && _vehicle.nav_state != _externalMode &&
+        now-_lastMode >= 700000) {
+        vehicle_command_s cmd{};
+        cmd.timestamp = now;
+        cmd.command = vehicle_command_s::VEHICLE_CMD_SET_NAV_STATE;
+        cmd.param1 = _externalMode;
+        cmd.source_system = cmd.target_system = _vehicle.system_id;
+        cmd.source_component = cmd.target_component = _vehicle.component_id;
+        _commandPub.publish(cmd);
+        _lastMode = now;
+    }
+}
+
 void RslsDualRateCtrl::followerArming(uint64_t now, bool newMaster)
 {
-	if (hardLock()) { _localInhibit = true; }
+    const auto &r = _span.reference;
+    const auto &flags = _masterMessage.flags;
+    const auto arch = _tuning.mode == fp::Architecture::Distributed ? wire2::Distributed : wire2::Central;
+    if (newMaster) { _masterArmed = flags.armed && flags.nav != net::Nav::Disabled; }
+    const bool reference = net::fresh(now, r.time, wire2::MaxAge) && r.q > 0.f;
+    const bool safety = _vehicle.safety_button_available && !_vehicle.safety_off;
+    const bool commander = _vehicle.system_id && net::fresh(now, _vehicle.timestamp, ArmedTimeout) &&
+        net::fresh(now, _armed.timestamp, ArmedTimeout);
+    const uint32_t deny = _guard.check({
+        _followerEnabled, _validSensor && net::fresh(now, _lastFastSample, GyroTimeout),
+        hardLock() || safety, _freshMaster && _masterMessage.board == 0, reference,
+        _profileValid && (r.flags & wire2::ArchitectureMask) == arch,
+        _watchdog.state() == rsls::WatchdogState::Normal && _links.ready() && !_links.alert(),
+        commander && _ioReady.load() && !_publishFault.load(),
+        flags.failsafe || (flags.armed && !_masterArmed), newMaster,
+        flags.armed, (r.flags & wire2::Armed) != 0, _armed.armed});
+    _followDenied.store(deny);
+    followerMode(now, deny);
 
-	if (newMaster) {
-		_masterArmed = _masterMessage.flags.armed && _masterMessage.flags.nav != net::Nav::Disabled;
-
-		if (!_masterArmed) {
-			_seenMasterDisarmed = true;
-
-			if (!hardLock()) { _localInhibit = false; }
-		}
-	}
-
-	if (!newMaster || !_seenMasterDisarmed || !_vehicle.system_id || hardLock()
-	    || (_lastArmRequest && now - _lastArmRequest < 200000)) {
-		return;
-	}
-
-	// A fresh disarm flag is enforced by the output gate regardless of
-	// Commander's reply. Arm is a regular request with local checks enabled.
-	const bool wantArm = _masterArmed && !_localInhibit && _armed.ready_to_arm &&
-			     !_masterMessage.flags.failsafe;
+    // [Chainwing Xin2] 失联不推断上锁。新鲜 C0 上锁立即撤输出，不等待 Commander 的应答。
+    if (!_followerEnabled || !newMaster || !commander || (_lastArmRequest && now-_lastArmRequest < 200000)) {
+        return;
+    }
+    const bool wantArm = !deny && _masterArmed && (r.flags & wire2::Armed) && _armed.ready_to_arm &&
+        _checkId >= 0 && _vehicle.nav_state == _externalMode;
 
 	if ((wantArm && !_armed.armed) || (!_masterArmed && _armed.armed)) {
 		vehicle_command_s command{};
@@ -839,6 +928,10 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
     motors.armed = _authority.motors_allowed;
     motors.pivotAllowed = _pivotAllowed;
     motors.ground = _ground;
+    // [Chainwing Xin2] 地面反馈直接取本机陀螺，低油门增推必须有真实接地与有效驾驶输入。
+    motors.yawRate = sensor.gyro[2];
+    motors.taxiAllowed = _takeoffInputs.landedValid && _takeoffInputs.landed && _takeoffInputs.throttleValid &&
+        _takeoffIntegral.phase() == rsls::TakeoffPhase::GroundRoll;
     if (_ground) {
         for (unsigned b=1; b<net::BoardCount; ++b) {
             const auto &node = _span.nodes[b];
@@ -855,6 +948,8 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
     if (flying && available) {
         in.boards[fp::WireToMeasurement[0]] = {a[0], a[1], asDouble(sensor.gyro)};
         const auto ref = rsls::euler(_reference.attitude);
+        // [Chainwing Xin2] 两架构共用参考加积分上界，避免仅限制杆量、积分却能继续越界。
+        _outerPI.reserveBank(ref[0], rsls::radians(_tuning.maxBankDeg));
         in.rollReference = ref[0];
         in.pitchReference = ref[1];
         in.desiredRatesFrd = asDouble(_reference.gyro);
@@ -906,6 +1001,8 @@ void RslsDualRateCtrl::computeGroup(const rsls::Sensor &sensor, uint64_t sample,
     } else if (flying) {
         ++_missedSamples;
     }
+    // [Chainwing Xin2] 只在空中组控正常且有可信空速时启用桨效保护。
+    motors.coordinated = _controllerActive && pitotValid(now) && !air.fallback;
     motors.voltage = _tuning.sharedVoltage ? _batteryFiltered : NAN;
     _motorResult = _motorMixer.step(motors, _tuning);
     for (unsigned i=0; i<fp::Motor.size(); ++i) { _group[fp::Motor[i]] = _motorResult.output[i]; }
@@ -1038,7 +1135,8 @@ void RslsDualRateCtrl::publishActuators(const rsls::Sensor &sensor, uint64_t sam
                 duty = _glide.step(duty, _lastMotor[j], w.glideThrottle, _watchdog.wingGlideMix(_phase),
                     _watchdog.state() == rsls::WatchdogState::Recovery, _watchdog.alpha());
             } else { _glide = {}; }
-            const float upper = _ground && _collective > 0.f ? rsls::minValue(u, _motorMaximum) : _motorMaximum;
+            // [Chainwing Xin2] 原地与带油转向同样禁止本地电压补偿突破地面上限。
+            const float upper = _ground ? rsls::minValue(u, _motorMaximum) : _motorMaximum;
             motors.control[j] = _lastMotor[j] = clampValue(duty, 0.f, upper);
         }
     } else {
@@ -1100,12 +1198,18 @@ void RslsDualRateCtrl::sendSlow(const rsls::Sensor &sensor)
             (net::controlled(_nav) ? wire2::Controlled : 0) | (_controllerActive ? wire2::SolutionValid : 0) |
             // [Chainwing Xin2] 解锁与动力分开广播，无许可的翼板不能用总油门自行补位。
             (_groundLock ? wire2::GroundLock : 0) | (_authority.motors_allowed ? wire2::MotorPermit : 0);
+        // [Chainwing Xin2] 认证 C0 角色与架构。硬锁、假上锁、失效传感器均不形成有效上锁沿。
+        if (_profileValid && _validSensor && _ioReady.load() && !_publishFault.load() &&
+            !hardLock() && net::fresh(hrt_absolute_time(), _armed.timestamp, ArmedTimeout) &&
+            (!_armed.armed || _authority.armed)) {
+            r.flags |= _tuning.mode == fp::Architecture::Distributed ? wire2::Distributed : wire2::Central;
+        }
         r.calibration = static_cast<uint8_t>(_zeroCal.outgoing.command);
         wire2::references(fastFrames, r);
         for (unsigned b=1; b<net::BoardCount; ++b) {
             const auto &p = net::Layout[b];
             fastFrames.frames[fastFrames.count++] = wire2::command(b, slot, _group[p.servo0], _group[p.servo1],
-                _group[p.motor0], _airFilter.data().invQSlow, _ground && _collective > 0.f);
+                _group[p.motor0], _airFilter.data().invQSlow, _ground);
         }
     } else {
         slot = _span.reference.time ? _span.reference.sequence : m.seq;
@@ -1268,6 +1372,8 @@ void RslsDualRateCtrl::Run()
             _gyroRegistered = false;
             publishLocked(_lastFastSample, start);
         }
+        // [Chainwing Xin2] 正常退出还原注册槽，不残留第二个外部跟随模式。
+        unregisterFollower(start);
         _ioStop.store(true);
         if (_ioRunning.load()) { ScheduleDelayed(2000); return; }
         ScheduleClear();
@@ -1400,6 +1506,8 @@ int RslsDualRateCtrl::print_status()
 	PX4_INFO("board %u | MODE %u | gyro callbacks %u | CAN I/O %s | TX drops %u",
 		 _board, _activeMode.load(), _ticks.load(), _ioReady.load() ? "ready" : "unavailable", _txDrops.load());
     // [Chainwing Xin2] 无需改变既有 ULog 布局即可核查拒绝位图、供电和独立心跳。
+    // [Chainwing Xin2] 拒绝位含义见 FollowerGuard::Reason，避免热路径刷屏。
+    if (_board) { PX4_INFO("follower_deny=0x%x", _followDenied.load()); }
     PX4_INFO("deny=0x%x battery_valid=%u output_seq=%u timeouts=%u latched=%u",
              _denied.load(), unsigned(_batteryValid.load()), _published.load() >> 1,
              _timeouts.load(), unsigned(_publishFault.load()));
